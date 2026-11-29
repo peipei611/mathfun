@@ -178,7 +178,7 @@ $("logoutBtn").addEventListener("click", (e) => { e.preventDefault(); logout(); 
 async function renderMenu() {
   show("menuBox");
   const isAdmin = profile.role === "admin";
-  $("meAvatar").innerHTML = renderAvatar(profile.avatar || { animal: "penguin", head: "gradcap", face: "glasses" }, "happy", 96);
+  $("meAvatar").innerHTML = renderAvatar(profile.avatar || { animal: "panda", head: "gradcap", face: "glasses" }, "happy", 96);
   $("meName").textContent = isAdmin ? "老師" : profile.nickname;
   $("meClass").textContent = isAdmin ? "管理員" : `${profile.classId} 班 ${profile.seat} 號`;
   $("dressBtn").classList.toggle("hidden", isAdmin);

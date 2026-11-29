@@ -1,6 +1,6 @@
 // 共用：換裝介面（選動物、選配件）
 import { renderAvatar, ANIMALS, ANIMAL_IDS, ACCESSORIES, SLOTS, normalizeAvatar } from "./avatar.js";
-import { isUnlocked, UNLOCKS } from "./progress.js";
+import { isUnlocked, UNLOCKS, EMPTY_STATS } from "./progress.js";
 
 /**
  * createDresser(容器, { avatar, stats, animalsOnly })
@@ -24,7 +24,7 @@ export function createDresser(el, { avatar, stats, animalsOnly = false }) {
         + list.map(([id, a]) => {
           const open = isUnlocked(id, stats);
           const u = UNLOCKS[id];
-          const prog = u ? u.prog({ rCount: 0, rPerfect: 0, rMax: 0, pCount: 0, pPerfect: 0, ...(stats || {}) }) : null;
+          const prog = u ? u.prog({ ...EMPTY_STATS, ...(stats || {}) }) : null;
           return `<button type="button" class="dz-item ${cur[tab] === id ? "on" : ""} ${open ? "" : "locked"}" data-acc="${id}" ${open ? "" : "disabled"}>
             ${renderAvatar({ ...cur, [tab]: id }, "normal", 64)}<span>${a.name}</span>
             ${open ? "" : `<small class="lock">🔒 ${u.text}<br>（${prog[0]} / ${prog[1]}）</small>`}</button>`;

@@ -1,6 +1,6 @@
 // 共用：學生的角色裝扮、累積統計（解鎖配件用）
 import { db, doc, getDoc, setDoc, updateDoc, collection, query, where, getDocs } from "./firebase.js";
-import { EMPTY_STATS, addRound, newlyUnlocked } from "./progress.js";
+import { EMPTY_STATS, STATS_VERSION, addRound, newlyUnlocked } from "./progress.js";
 import { normalizeAvatar } from "./avatar.js";
 
 // 儲存裝扮：users（自己的資料）＋ profiles（排行榜上大家看得到的頭像）
@@ -15,10 +15,10 @@ export async function saveAvatar(profile, avatar) {
   return av;
 }
 
-// 取得累積統計；舊帳號沒有統計時，從過去的作答紀錄算一次（之前玩過的也算）
+// 取得累積統計；舊帳號沒有統計（或統計格式較舊）時，從過去的作答紀錄重新算一次（之前玩過的也算）
 export async function loadStats(profile) {
   if (profile.role === "admin") return { ...EMPTY_STATS };
-  if (profile.stats) return { ...EMPTY_STATS, ...profile.stats };
+  if (profile.stats && profile.stats.v === STATS_VERSION) return { ...EMPTY_STATS, ...profile.stats };
   let s = { ...EMPTY_STATS };
   try {
     const snap = await getDocs(query(collection(db, "attempts"), where("uid", "==", profile.uid)));

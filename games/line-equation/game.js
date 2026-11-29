@@ -43,7 +43,7 @@ async function init() {
       if (!g || !g.open) { location.href = "../../index.html"; return; }
       await pl.loadStats(profile); // 先算好累積統計（舊帳號會從過去紀錄補算），避免這回合被重複計算
     }
-    avatar = profile.avatar || { animal: "penguin", head: "gradcap", face: "glasses" };
+    avatar = profile.avatar || { animal: "panda", head: "gradcap", face: "glasses" };
     $("who").textContent = profile.role === "admin" ? "老師" : profile.nickname;
   }
   renderStart();
