@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>排行榜</title>
+<link rel="stylesheet" href="common/style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar"><a href="index.html">← 回選單</a><span class="spacer"></span><span id="season" class="tag"></span></div>
+  <h1 id="title">排行榜</h1>
+  <div class="tabs" id="tabs"></div>
+  <div class="card">
+    <div id="list" class="muted px">載入中…</div>
+  </div>
+  <div id="mine" class="card hidden"></div>
+</div>
+<script type="module">
+import { requireLogin, loadGames, esc } from "./common/firebase.js";
+import { CLASSES } from "./common/firebase-config.js";
+import { fetchLeaderboard, rankList } from "./common/scores.js";
+import { fetchProfiles } from "./common/player.js";
+import { renderAvatar } from "./common/avatar.js";
+import { levelBadge } from "./common/progress.js";
+
+const gameId = new URLSearchParams(location.search).get("game");
+const { profile } = await requireLogin();
+const games = await loadGames();
+const game = games.find((g) => g.id === gameId);
+document.getElementById("title").textContent = (game ? game.title : gameId) + "・排行榜";
+
+const [{ list, season }, profiles] = await Promise.all([fetchLeaderboard(gameId), fetchProfiles().catch(() => ({}))]);
+document.getElementById("season").textContent = season;
+
+const tabs = [...CLASSES.map((c) => ({ id: c, name: `${c} 班` })), { id: "", name: "兩班合併" }];
+let current = CLASSES.includes(profile.classId) ? profile.classId : "";
+
+const avatarOf = (acc) => profiles[acc]?.avatar || { animal: "cat" };
+const nameOf = (x) => profiles[x.account]?.nickname || x.nickname;
+
+function render() {
+  document.getElementById("tabs").innerHTML = tabs.map((t) =>
+    `<button class="${t.id === current ? "active" : ""}" data-id="${t.id}">${t.name}</button>`).join("");
+  document.querySelectorAll("#tabs button").forEach((b) => b.onclick = () => { current = b.dataset.id; render(); });
+
+  const ranked = rankList(list, current);
+  const top = ranked.slice(0, 10);
+  document.getElementById("list").innerHTML = top.length === 0
+    ? "還沒有人上榜，快來搶第一！"
+    : top.map((x) => `<div class="lb-row ${x.account === profile.account ? "me" : ""}">
+        <div class="lb-rank r${x.rank}">${x.rank}</div>
+        ${renderAvatar(avatarOf(x.account), x.rank <= 3 ? "happy" : "normal", 52)}
+        <div class="lb-name"><div class="n">${esc(nameOf(x))}</div>
+          <div>${levelBadge(x.score)}${current ? "" : ` <span class="muted small">${esc(x.classId)} 班</span>`}</div></div>
+        <div class="lb-score">${x.score}<small>${x.totalTime} 秒</small></div>
+      </div>`).join("");
+
+  const me = ranked.find((x) => x.account === profile.account);
+  const box = document.getElementById("mine");
+  if (profile.role === "admin") { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  box.innerHTML = me
+    ? `<div class="row">${renderAvatar(profile.avatar, "happy", 52)}<div>你目前第 <b class="px">${me.rank}</b> 名（共 ${ranked.length} 人上榜）<br>${levelBadge(me.score)} 最佳 ${me.score} 分、${me.totalTime} 秒</div></div>`
+    : (current && current !== profile.classId ? `你不在這個班級的榜上` : `你這一期還沒有正式挑戰的成績`);
+}
+render();
+</script>
+</body>
+</html>

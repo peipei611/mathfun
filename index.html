@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>數學小遊戲</title>
+<link rel="stylesheet" href="common/style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="logo">數學<span>小</span>遊戲</div>
+
+  <div id="loading" class="card px">載入中…</div>
+
+  <!-- 尚未設定 Firebase -->
+  <div id="notConfigured" class="card hidden">
+    <h2>還沒設定 Firebase</h2>
+    <p class="muted">請依照 README 的步驟，把 Firebase 設定貼到 <code>common/firebase-config.js</code>。</p>
+    <a class="btn btn-primary btn-block" href="games/line-equation/index.html?demo=1">試玩直線方程式</a>
+  </div>
+
+  <!-- 登入 -->
+  <form id="loginBox" class="card hidden" autocomplete="on">
+    <h2>登入</h2>
+    <label for="account">帳號（班級＋座號，例如 10605）</label>
+    <input id="account" type="text" inputmode="numeric" autocomplete="username" required>
+    <label for="password">密碼</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button class="btn-primary btn-block" type="submit">登入</button>
+    <div id="loginMsg" class="msg err"></div>
+  </form>
+
+  <!-- 第一次登入：改密碼＋取暱稱＋選動物 -->
+  <form id="setupBox" class="card hidden">
+    <h2>第一次登入</h2>
+    <p class="muted">設定你自己的密碼、排行榜上的暱稱，再挑一隻動物夥伴！暱稱設定後只有老師能修改。</p>
+    <label for="newPw">新密碼（至少 6 個字元）</label>
+    <input id="newPw" type="password" autocomplete="new-password" required>
+    <label for="newPw2">再輸入一次新密碼</label>
+    <input id="newPw2" type="password" autocomplete="new-password" required>
+    <label for="nick">暱稱（1～10 個字）</label>
+    <input id="nick" type="text" maxlength="10" required>
+    <label>選一隻動物（之後隨時可以換，也能戴配件）</label>
+    <div id="setupDresser"></div>
+    <button class="btn-primary btn-block" type="submit">完成設定</button>
+    <div id="setupMsg" class="msg err"></div>
+  </form>
+
+  <!-- 已設定過、但還沒選動物的舊帳號 -->
+  <div id="pickBox" class="card hidden">
+    <h2>挑一隻動物夥伴</h2>
+    <p class="muted">網站改版囉！先選一隻動物，之後在首頁按「更換裝扮」就能換動物、戴配件。</p>
+    <div id="pickDresser"></div>
+    <button id="pickSave" class="btn-primary btn-block">就是牠了！</button>
+    <div id="pickMsg" class="msg err"></div>
+  </div>
+
+  <!-- 換裝 -->
+  <div id="dressBox" class="card hidden">
+    <h2>更換裝扮</h2>
+    <div id="dressDresser"></div>
+    <div class="row" style="margin-top:14px">
+      <button id="dressCancel" style="flex:1">取消</button>
+      <button id="dressSave" class="btn-primary" style="flex:2">儲存</button>
+    </div>
+    <div id="dressMsg" class="msg err"></div>
+  </div>
+
+  <!-- 遊戲選單 -->
+  <div id="menuBox" class="hidden">
+    <div class="topbar"><span class="spacer"></span>
+      <a id="adminLink" class="hidden" href="admin.html">老師後台</a>
+      <a href="#" id="logoutBtn">登出</a>
+    </div>
+    <div class="card me-card">
+      <div class="avatar-box" id="meAvatar"></div>
+      <div style="flex:1;min-width:0">
+        <div class="name" id="meName"></div>
+        <div class="muted" id="meClass"></div>
+        <button id="dressBtn" class="btn-sm" style="margin-top:8px">更換裝扮</button>
+      </div>
+    </div>
+    <div id="gameList"></div>
+  </div>
+</div>
+
+<script type="module">
+import {
+  isConfigured, login, logout, waitForUser, loadProfile, auth, db, doc, updateDoc,
+  updatePassword, loadGames, esc, getSeason,
+} from "./common/firebase.js";
+import { renderAvatar, normalizeAvatar } from "./common/avatar.js";
+import { createDresser } from "./common/dresser.js";
+import { saveAvatar, loadStats } from "./common/player.js";
+import { myBest } from "./common/scores.js";
+import { levelBadge } from "./common/progress.js";
+
+const $ = (id) => document.getElementById(id);
+const BOXES = ["loading", "notConfigured", "loginBox", "setupBox", "pickBox", "dressBox", "menuBox"];
+const show = (id) => { for (const x of BOXES) $(x).classList.add("hidden"); $(id).classList.remove("hidden"); window.scrollTo(0, 0); };
+
+const AUTH_ERR = {
+  "auth/invalid-credential": "帳號或密碼錯誤", "auth/wrong-password": "帳號或密碼錯誤",
+  "auth/user-not-found": "帳號或密碼錯誤", "auth/invalid-email": "帳號格式不正確",
+  "auth/too-many-requests": "嘗試太多次，請稍後再試", "auth/network-request-failed": "網路連線失敗",
+  "auth/weak-password": "密碼至少要 6 個字元", "auth/requires-recent-login": "請重新登入後再設定",
+};
+const errText = (e) => AUTH_ERR[e.code] || ("發生錯誤：" + (e.code || e.message));
+
+let profile = null, stats = null, dresser = null;
+
+async function route() {
+  if (!isConfigured) return show("notConfigured");
+  const user = await waitForUser();
+  if (!user) return show("loginBox");
+  profile = await loadProfile(user);
+  if (!profile || profile.disabled) {
+    await auth.signOut();
+    show("loginBox");
+    $("loginMsg").textContent = profile?.disabled ? "這個帳號已停用，請找老師" : "找不到帳號資料，請找老師";
+    return;
+  }
+  if (profile.mustChangePassword) {
+    dresser = createDresser($("setupDresser"), { avatar: { animal: "cat" }, animalsOnly: true });
+    return show("setupBox");
+  }
+  if (profile.role !== "admin" && !profile.avatar) {
+    dresser = createDresser($("pickDresser"), { avatar: { animal: "cat" }, animalsOnly: true });
+    return show("pickBox");
+  }
+  renderMenu();
+}
+
+$("loginBox").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("loginMsg").textContent = "";
+  try { await login($("account").value, $("password").value); location.reload(); }
+  catch (err) { $("loginMsg").textContent = errText(err); }
+});
+
+$("setupBox").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const pw = $("newPw").value, pw2 = $("newPw2").value, nick = $("nick").value.trim();
+  const msg = $("setupMsg");
+  msg.textContent = "";
+  if (pw.length < 6) return (msg.textContent = "密碼至少要 6 個字元");
+  if (pw !== pw2) return (msg.textContent = "兩次輸入的密碼不一樣");
+  if (!nick || nick.length > 10) return (msg.textContent = "暱稱要 1～10 個字");
+  try {
+    await updatePassword(auth.currentUser, pw);
+    const av = dresser.get();
+    await updateDoc(doc(db, "users", auth.currentUser.uid), { nickname: nick, mustChangePassword: false, avatar: av });
+    profile.nickname = nick;
+    await saveAvatar(profile, av);
+    location.reload();
+  } catch (err) { msg.textContent = errText(err); }
+});
+
+$("pickSave").onclick = async () => {
+  try { await saveAvatar(profile, dresser.get()); renderMenu(); }
+  catch (err) { $("pickMsg").textContent = errText(err); }
+};
+
+$("dressBtn").onclick = async () => {
+  stats = stats || (await loadStats(profile));
+  dresser = createDresser($("dressDresser"), { avatar: profile.avatar, stats });
+  $("dressMsg").textContent = "";
+  show("dressBox");
+};
+$("dressCancel").onclick = () => show("menuBox");
+$("dressSave").onclick = async () => {
+  try { await saveAvatar(profile, dresser.get()); renderMenu(); }
+  catch (err) { $("dressMsg").textContent = errText(err); }
+};
+
+$("logoutBtn").addEventListener("click", (e) => { e.preventDefault(); logout(); });
+
+async function renderMenu() {
+  show("menuBox");
+  const isAdmin = profile.role === "admin";
+  $("meAvatar").innerHTML = renderAvatar(profile.avatar || { animal: "penguin", head: "gradcap", face: "glasses" }, "happy", 96);
+  $("meName").textContent = isAdmin ? "老師" : profile.nickname;
+  $("meClass").textContent = isAdmin ? "管理員" : `${profile.classId} 班 ${profile.seat} 號`;
+  $("dressBtn").classList.toggle("hidden", isAdmin);
+  if (isAdmin) $("adminLink").classList.remove("hidden");
+  if (!isAdmin) loadStats(profile).then((s) => (stats = s)); // 舊帳號第一次會從過去紀錄算解鎖進度
+
+  const [games, season] = await Promise.all([loadGames(), getSeason()]);
+  $("gameList").innerHTML = games.map((g) => {
+    const locked = !g.open && !isAdmin;
+    const url = `${g.folder}/index.html`;
+    return `<div class="card game-card ${locked ? "locked" : ""}">
+      <div class="row"><h3>${esc(g.title)}</h3><span class="tag">${esc(g.unit)}</span>
+        ${!g.open ? '<span class="tag">未開放</span>' : ""}</div>
+      <div class="muted">${esc(g.description || "")}</div>
+      ${isAdmin ? "" : `<div class="lvrow" id="lv-${esc(g.id)}">　</div>`}
+      ${locked ? '<div class="muted small" style="margin-top:8px">老師還沒開放這個遊戲</div>' : `
+      <div class="actions">
+        <a class="btn btn-primary" href="${url}">正式挑戰</a>
+        <a class="btn" href="${url}?mode=practice">練習區</a>
+        <a class="btn" href="leaderboard.html?game=${encodeURIComponent(g.id)}">排行榜</a>
+      </div>`}
+    </div>`;
+  }).join("");
+  if (isAdmin) return;
+  for (const g of games) {
+    myBest(g.id, profile.account, season).then((b) => {
+      const el = document.getElementById("lv-" + g.id);
+      if (!el) return;
+      el.innerHTML = b ? `${levelBadge(b.score)} <span class="muted">本期最佳 ${b.score} 分</span>`
+        : `<span class="muted">本期還沒挑戰，玩一次就有等級！</span>`;
+    }).catch(() => {});
+  }
+}
+
+route();
+</script>
+</body>
+</html>

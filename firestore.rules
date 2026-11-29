@@ -1,0 +1,92 @@
+rules_version = '2';
+// 數學小遊戲 Firestore 安全規則
+// 把整份內容貼到 Firebase 主控台 → Firestore Database → 規則，按「發布」
+// 如果你改了老師帳號，下面的 email 也要一起改
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isAdmin() { return signedIn() && request.auth.token.email == "teacher@mathgame.local"; }
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isActiveStudent() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && me().disabled == false && me().mustChangePassword == false;
+    }
+    function validScore(d) { return d.score is int && d.score >= 0 && d.score <= 2000; }
+
+    // 帳號 → 登入 email 對照（登入前就要讀，所以公開讀取；不含密碼）
+    match /accounts/{account} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // 學生資料
+    match /users/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        signedIn() && request.auth.uid == uid && resource.data.disabled == false && (
+          // 第一次登入：設定暱稱、改密碼完成、選動物
+          (resource.data.mustChangePassword == true
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nickname', 'mustChangePassword', 'avatar'])
+            && request.resource.data.mustChangePassword == false
+            && request.resource.data.nickname is string
+            && request.resource.data.nickname.size() >= 1 && request.resource.data.nickname.size() <= 10)
+          // 平常：只能改自己的裝扮和累積統計
+          || (resource.data.mustChangePassword == false
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['avatar', 'stats']))
+        )
+      );
+    }
+
+    // 公開頭像（排行榜用）：每人一筆，只能寫自己的，暱稱必須跟老師核定的一樣
+    match /profiles/{account} {
+      allow read: if signedIn();
+      allow write: if isAdmin() || (
+        isActiveStudent() && account == me().account
+        && request.resource.data.account == me().account
+        && request.resource.data.classId == me().classId
+        && request.resource.data.nickname == me().nickname
+      );
+    }
+
+    // 設定（目前排行榜期別）
+    match /settings/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // 作答紀錄：學生只能新增自己的，只有老師能看全部
+    match /attempts/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isAdmin() || (
+        isActiveStudent()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.account == me().account
+        && request.resource.data.classId == me().classId
+        && request.resource.data.mode in ['ranked', 'practice']
+        && validScore(request.resource.data)
+      );
+      allow update, delete: if isAdmin();
+    }
+
+    // 排行榜：每人每遊戲每期一筆，只能寫自己的，而且只能變好
+    match /leaderboard/{id} {
+      function ownEntry() {
+        let d = request.resource.data;
+        return isActiveStudent()
+          && d.account == me().account && d.classId == me().classId && d.nickname == me().nickname
+          && id == d.gameId + '__' + d.season + '__' + d.account
+          && validScore(d);
+      }
+      allow read: if signedIn();
+      allow create: if isAdmin() || ownEntry();
+      allow update: if isAdmin() || (ownEntry() && (
+        request.resource.data.score > resource.data.score
+        || (request.resource.data.score == resource.data.score && request.resource.data.totalTime < resource.data.totalTime)
+      ));
+      allow delete: if isAdmin();
+    }
+  }
+}

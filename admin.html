@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>老師後台</title>
+<link rel="stylesheet" href="common/style.css">
+<style>
+  .tag2 { font-size: 12px; padding: 1px 8px; border-radius: 99px; background: #f1f3f5; color: var(--muted); white-space: nowrap; }
+  .tag2.new { background: #fff4e6; color: var(--warn); }
+  .tag2.off { background: var(--bad-bg); color: var(--bad); }
+  .log { font-size: 13px; max-height: 260px; overflow: auto; background: #f8f9fc; border-radius: 10px; padding: 8px 10px; margin-top: 10px; }
+  .log div.err { color: var(--bad); } .log div.ok { color: var(--ok); }
+  .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .detail { font-size: 13px; background: #f8f9fc; }
+  .detail td { padding: 4px 8px; }
+  td .btn-sm { margin: 1px; }
+</style>
+</head>
+<body>
+<div class="wrap wide">
+  <div class="topbar"><a href="index.html">← 回選單</a><span class="spacer"></span><span id="season"></span></div>
+  <h1>老師後台</h1>
+  <div class="tabs" id="tabs">
+    <button data-tab="create" class="active">建立帳號</button>
+    <button data-tab="students">學生名單</button>
+    <button data-tab="records">作答紀錄</button>
+    <button data-tab="seasons">排行榜期別</button>
+  </div>
+
+  <!-- 建立帳號 -->
+  <section id="tab-create" class="card">
+    <h2>批次建立學生帳號</h2>
+    <p class="muted">每行一位學生：<b>班級、座號、初始密碼</b>（用逗號、空白或 Tab 分隔，可以直接從試算表複製三欄貼上）。<br>
+      學生帳號會是「班級＋兩位數座號」，例如 106 班 5 號 → <code>10605</code>。初始密碼至少 6 個字元，學生第一次登入會被要求改密碼。</p>
+    <textarea id="importText" placeholder="106,1,abc123&#10;106,2,abc124&#10;114,1,xyz789"></textarea>
+    <div class="row" style="margin-top:10px">
+      <button id="previewBtn">檢查名單</button>
+      <button id="createBtn" class="btn-primary" disabled>建立帳號</button>
+    </div>
+    <div id="preview"></div>
+    <div id="createLog" class="log hidden"></div>
+  </section>
+
+  <!-- 學生名單 -->
+  <section id="tab-students" class="card hidden">
+    <div class="row"><h2 style="margin:0">學生名單</h2><span class="spacer"></span>
+      <select id="stuGame" style="width:auto"></select>
+      <select id="stuClass" style="width:auto"></select>
+      <button id="stuReload" class="btn-sm">重新整理</button></div>
+    <p class="muted small">「最佳分數」和「等級」是目前這一期的正式挑戰成績。狀態「未啟用」代表學生還沒第一次登入改密碼。「重置裝扮」會讓學生下次登入重新選動物（已解鎖的配件不會消失）。</p>
+    <div class="table-scroll"><table id="stuTable"></table></div>
+  </section>
+
+  <!-- 作答紀錄 -->
+  <section id="tab-records" class="card hidden">
+    <h2>作答紀錄</h2>
+    <div class="filters">
+      <select id="recGame"></select>
+      <select id="recMode"><option value="">全部模式</option><option value="ranked">正式挑戰</option><option value="practice">練習區</option></select>
+      <select id="recClass"></select>
+      <select id="recSeason"><option value="">全部期別</option></select>
+      <input id="recAccount" type="text" placeholder="帳號，例如 10605">
+    </div>
+    <div class="row"><button id="recLoad" class="btn-primary">查詢</button><button id="recExport">匯出 CSV（Excel 可開）</button>
+      <span id="recCount" class="muted small"></span></div>
+    <div class="table-scroll" style="margin-top:10px"><table id="recTable"></table></div>
+  </section>
+
+  <!-- 期別 -->
+  <section id="tab-seasons" class="card hidden">
+    <h2>排行榜期別</h2>
+    <p>目前期別：<b id="curSeason"></b></p>
+    <p class="muted">開始新的一期後，所有遊戲的排行榜會重新開始計算（例如換學期時）。舊的成績和作答紀錄都會保留，可以在「作答紀錄」依期別查詢。</p>
+    <label for="newSeason">新期別名稱</label>
+    <input id="newSeason" type="text" placeholder="例如 115上">
+    <button id="seasonBtn" class="btn-primary btn-block">開始新的一期</button>
+    <div id="seasonMsg" class="msg ok"></div>
+  </section>
+</div>
+
+<script type="module">
+import {
+  requireLogin, db, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, getDocs,
+  serverTimestamp, writeBatch, initializeApp, getAuth, createUserWithEmailAndPassword, signOut,
+  getSeason, loadGames, esc, makeAccount, pad2,
+} from "./common/firebase.js";
+import { firebaseConfig, EMAIL_DOMAIN, CLASSES } from "./common/firebase-config.js";
+import { lbDocId, compareEntries } from "./common/scores.js";
+import { renderAvatar } from "./common/avatar.js";
+import { levelBadge } from "./common/progress.js";
+
+const $ = (id) => document.getElementById(id);
+const { profile } = await requireLogin();
+if (profile.role !== "admin") { location.href = "index.html"; throw new Error("not admin"); }
+
+let season = await getSeason();
+const games = await loadGames();
+$("season").textContent = "目前期別：" + season;
+$("curSeason").textContent = season;
+
+// 建帳號用的第二個 Firebase 連線（避免把老師自己登出）
+const creatorAuth = getAuth(initializeApp(firebaseConfig, "creator"));
+
+// ---------- 分頁 ----------
+document.querySelectorAll("#tabs button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("active", x === b));
+  document.querySelectorAll("section").forEach((s) => s.classList.toggle("hidden", s.id !== "tab-" + b.dataset.tab));
+  if (b.dataset.tab === "students") loadStudents();
+});
+
+const gameOpts = games.map((g) => `<option value="${esc(g.id)}">${esc(g.title)}</option>`).join("");
+const classOpts = `<option value="">全部班級</option>` + CLASSES.map((c) => `<option value="${c}">${c} 班</option>`).join("");
+$("stuGame").innerHTML = gameOpts; $("recGame").innerHTML = `<option value="">全部遊戲</option>` + gameOpts;
+$("stuClass").innerHTML = classOpts; $("recClass").innerHTML = classOpts;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const fmtTime = (ts) => ts?.toDate ? ts.toDate().toLocaleString("zh-TW", { hour12: false }) : "";
+const modeName = (m) => (m === "ranked" ? "正式挑戰" : "練習區");
+
+// =====================================================
+// 建立帳號
+// =====================================================
+let parsed = [];
+$("importText").addEventListener("input", () => ($("createBtn").disabled = true));
+$("previewBtn").onclick = () => {
+  const lines = $("importText").value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const seen = new Set();
+  parsed = lines.map((line, i) => {
+    const parts = line.split(/[\t,，\s]+/).filter(Boolean);
+    const [classId, seatStr, password] = parts;
+    const seat = parseInt(seatStr, 10);
+    let err = "";
+    if (parts.length < 3) err = "欄位不足（需要班級、座號、密碼）";
+    else if (!/^\d+$/.test(classId)) err = "班級要是數字";
+    else if (!(seat >= 1 && seat <= 99)) err = "座號要是 1～99";
+    else if (password.length < 6) err = "密碼至少 6 個字元";
+    const account = err ? "" : makeAccount(classId, seat);
+    if (!err && seen.has(account)) err = "名單中重複";
+    if (account) seen.add(account);
+    const warn = !err && !CLASSES.includes(classId) ? `注意：${classId} 不在班級清單中` : "";
+    return { line: i + 1, classId, seat, password, account, err, warn };
+  });
+  const bad = parsed.filter((p) => p.err).length;
+  $("preview").innerHTML = `<p class="muted">共 ${parsed.length} 位${bad ? `，<span style="color:var(--bad)">${bad} 行有問題，請修正後再檢查</span>` : "，沒有問題"}</p>
+    <div class="table-scroll"><table><tr><th>行</th><th>班級</th><th>座號</th><th>帳號</th><th>初始密碼</th><th>檢查</th></tr>
+    ${parsed.map((p) => `<tr><td>${p.line}</td><td>${esc(p.classId)}</td><td>${p.seat || ""}</td><td>${p.account}</td>
+      <td>${esc(p.password || "")}</td><td style="color:${p.err ? "var(--bad)" : p.warn ? "var(--warn)" : "var(--ok)"}">${p.err || p.warn || "OK"}</td></tr>`).join("")}
+    </table></div>`;
+  $("createBtn").disabled = bad > 0 || parsed.length === 0;
+};
+
+$("createBtn").onclick = async () => {
+  if (!confirm(`確定要建立 ${parsed.length} 個帳號嗎？`)) return;
+  $("createBtn").disabled = true; $("previewBtn").disabled = true;
+  const log = $("createLog"); log.classList.remove("hidden"); log.innerHTML = "";
+  const write = (cls, t) => { log.insertAdjacentHTML("beforeend", `<div class="${cls}">${esc(t)}</div>`); log.scrollTop = 1e9; };
+  let okN = 0, skipN = 0, errN = 0;
+  for (const p of parsed) {
+    try {
+      const exists = await getDoc(doc(db, "accounts", p.account));
+      if (exists.exists()) { write("", `${p.account}：已經有這個帳號，略過`); skipN++; continue; }
+      const email = `${p.account}@${EMAIL_DOMAIN}`;
+      let cred, tries = 0;
+      for (;;) {
+        try { cred = await createUserWithEmailAndPassword(creatorAuth, email, p.password); break; }
+        catch (e) { if (e.code === "auth/too-many-requests" && tries++ < 5) { write("", "Firebase 要求放慢速度，等待 10 秒…"); await sleep(10000); } else throw e; }
+      }
+      const uid = cred.user.uid;
+      await setDoc(doc(db, "users", uid), {
+        account: p.account, classId: p.classId, seat: p.seat, nickname: "", role: "student",
+        mustChangePassword: true, disabled: false, createdAt: serverTimestamp(),
+      });
+      await setDoc(doc(db, "accounts", p.account), { email, uid });
+      await signOut(creatorAuth);
+      write("ok", `${p.account}：建立完成`); okN++;
+    } catch (e) {
+      const m = e.code === "auth/email-already-in-use" ? "Firebase 登入系統已有這個帳號（可能之前建到一半），請到 Firebase 主控台 Authentication 刪除後重試" : (e.code || e.message);
+      write("err", `${p.account}：失敗，${m}`); errN++;
+    }
+    await sleep(300);
+  }
+  write("ok", `完成：成功 ${okN}、略過 ${skipN}、失敗 ${errN}`);
+  $("previewBtn").disabled = false;
+};
+
+// =====================================================
+// 學生名單
+// =====================================================
+let students = [];
+async function loadStudents() {
+  $("stuTable").innerHTML = "<tr><td>載入中…</td></tr>";
+  const gameId = $("stuGame").value;
+  const [uSnap, aSnap, lSnap] = await Promise.all([
+    getDocs(collection(db, "users")),
+    getDocs(query(collection(db, "attempts"), where("gameId", "==", gameId))),
+    getDocs(query(collection(db, "leaderboard"), where("gameId", "==", gameId))),
+  ]);
+  const cnt = {}; aSnap.forEach((d) => { const x = d.data(); const c = (cnt[x.account] ||= { ranked: 0, practice: 0, last: null });
+    c[x.mode]++; if (!c.last || (x.createdAt && x.createdAt.toMillis() > c.last.toMillis())) c.last = x.createdAt; });
+  const best = {}; lSnap.forEach((d) => { const x = d.data(); if (x.season === season) best[x.account] = x; });
+  students = [];
+  uSnap.forEach((d) => { const x = d.data(); if (x.role === "student" && !x.replacedBy) students.push({ uid: d.id, ...x }); });
+  students.sort((a, b) => a.account.localeCompare(b.account));
+  const cls = $("stuClass").value;
+  const rows = students.filter((s) => !cls || s.classId === cls);
+  $("stuTable").innerHTML = `<tr><th>角色</th><th>班級</th><th>座號</th><th>帳號</th><th>暱稱</th><th>狀態</th><th>正式次數</th><th>練習次數</th><th>最佳分數</th><th>等級</th><th>最後作答</th><th>操作</th></tr>`
+    + rows.map((s) => {
+      const c = cnt[s.account] || { ranked: 0, practice: 0 };
+      const st = s.disabled ? '<span class="tag2 off">停用</span>' : s.mustChangePassword ? '<span class="tag2 new">未啟用</span>' : '<span class="tag2">正常</span>';
+      return `<tr><td>${s.avatar ? renderAvatar(s.avatar, "normal", 40) : '<span class="muted small">未選</span>'}</td><td>${esc(s.classId)}</td><td>${s.seat}</td><td>${esc(s.account)}</td><td>${esc(s.nickname) || '<span class="muted">（未設定）</span>'}</td>
+        <td>${st}</td><td>${c.ranked}</td><td>${c.practice}</td><td>${best[s.account]?.score ?? "-"}</td><td>${levelBadge(best[s.account]?.score)}</td><td class="small">${fmtTime(c.last)}</td>
+        <td><button class="btn-sm" data-act="nick" data-uid="${s.uid}">改暱稱</button>
+            <button class="btn-sm" data-act="reset" data-uid="${s.uid}">重設密碼</button>
+            <button class="btn-sm" data-act="avatar" data-uid="${s.uid}">重置裝扮</button>
+            <button class="btn-sm btn-danger" data-act="toggle" data-uid="${s.uid}">${s.disabled ? "啟用" : "停用"}</button></td></tr>`;
+    }).join("");
+  $("stuTable").querySelectorAll("button[data-act]").forEach((b) => b.onclick = () => stuAction(b.dataset.act, students.find((s) => s.uid === b.dataset.uid)));
+}
+$("stuReload").onclick = loadStudents; $("stuGame").onchange = loadStudents; $("stuClass").onchange = loadStudents;
+
+async function stuAction(act, s) {
+  try {
+    if (act === "nick") {
+      const n = prompt(`修改 ${s.account} 的暱稱（1～10 個字）`, s.nickname || "");
+      if (n === null) return;
+      const nick = n.trim();
+      if (!nick || nick.length > 10) return alert("暱稱要 1～10 個字");
+      await updateDoc(doc(db, "users", s.uid), { nickname: nick });
+      const lb = await getDocs(query(collection(db, "leaderboard"), where("account", "==", s.account)));
+      const batch = writeBatch(db);
+      lb.forEach((d) => batch.update(d.ref, { nickname: nick }));
+      batch.set(doc(db, "profiles", s.account), { account: s.account, classId: s.classId, nickname: nick, avatar: s.avatar || null });
+      await batch.commit();
+    } else if (act === "avatar") {
+      if (!confirm(`重置 ${s.account}（${s.nickname}）的裝扮？學生下次登入要重新選動物，已解鎖的配件不會消失。`)) return;
+      await updateDoc(doc(db, "users", s.uid), { avatar: null });
+      await deleteDoc(doc(db, "profiles", s.account));
+    } else if (act === "toggle") {
+      if (!confirm(`確定要${s.disabled ? "啟用" : "停用"} ${s.account}？${s.disabled ? "" : "停用後學生無法登入玩遊戲。"}`)) return;
+      await updateDoc(doc(db, "users", s.uid), { disabled: !s.disabled });
+    } else if (act === "reset") {
+      const pw = prompt(`為 ${s.account}（${s.nickname || "未設定暱稱"}）設定新的密碼（至少 6 個字元）。\n學生用新密碼登入後，會被要求再改一次密碼。\n成績和暱稱都會保留。`);
+      if (pw === null) return;
+      if (pw.length < 6) return alert("密碼至少 6 個字元");
+      // 免費方案無法直接改別人的密碼：建立一個新的登入帳號，把資料轉過去
+      const email = `${s.account}.r${Date.now()}@${EMAIL_DOMAIN}`;
+      const cred = await createUserWithEmailAndPassword(creatorAuth, email, pw);
+      const { uid: _old, ...data } = s;
+      await setDoc(doc(db, "users", cred.user.uid), { ...data, mustChangePassword: true, disabled: false, createdAt: serverTimestamp() });
+      await setDoc(doc(db, "accounts", s.account), { email, uid: cred.user.uid });
+      await updateDoc(doc(db, "users", s.uid), { disabled: true, replacedBy: cred.user.uid });
+      await signOut(creatorAuth);
+      alert(`完成！${s.account} 的新密碼已設定。`);
+    }
+    loadStudents();
+  } catch (e) { alert("操作失敗：" + (e.code || e.message)); }
+}
+
+// =====================================================
+// 作答紀錄
+// =====================================================
+let records = [];
+async function loadSeasonsList() {
+  const snap = await getDocs(collection(db, "leaderboard"));
+  const set = new Set([season]); snap.forEach((d) => set.add(d.data().season));
+  $("recSeason").innerHTML = `<option value="">全部期別</option>` + [...set].map((s) => `<option>${esc(s)}</option>`).join("");
+}
+loadSeasonsList();
+
+$("recLoad").onclick = async () => {
+  $("recTable").innerHTML = "<tr><td>載入中…</td></tr>";
+  const acc = $("recAccount").value.trim();
+  const q = acc ? query(collection(db, "attempts"), where("account", "==", acc))
+    : $("recGame").value ? query(collection(db, "attempts"), where("gameId", "==", $("recGame").value))
+    : collection(db, "attempts");
+  const snap = await getDocs(q);
+  const f = { game: $("recGame").value, mode: $("recMode").value, cls: $("recClass").value, season: $("recSeason").value };
+  records = [];
+  snap.forEach((d) => {
+    const x = { id: d.id, ...d.data() };
+    if (f.game && x.gameId !== f.game) return;
+    if (f.mode && x.mode !== f.mode) return;
+    if (f.cls && x.classId !== f.cls) return;
+    if (f.season && x.season !== f.season) return;
+    records.push(x);
+  });
+  records.sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
+  renderRecords();
+};
+
+const gameTitle = (id) => games.find((g) => g.id === id)?.title || id;
+function renderRecords() {
+  $("recCount").textContent = `共 ${records.length} 筆`;
+  $("recTable").innerHTML = `<tr><th>時間</th><th>班級</th><th>座號</th><th>暱稱</th><th>遊戲</th><th>模式</th><th>分數</th><th>答對</th><th>用時</th><th>期別</th><th></th></tr>`
+    + records.map((r, i) => `<tr><td class="small">${fmtTime(r.createdAt)}</td><td>${esc(r.classId)}</td><td>${r.seat}</td><td>${esc(r.nickname)}</td>
+      <td class="small">${esc(gameTitle(r.gameId))}</td><td>${modeName(r.mode)}</td><td>${r.mode === "ranked" ? r.score : "-"}</td><td>${r.correct}/${r.total}</td>
+      <td>${r.totalTime} 秒</td><td class="small">${esc(r.season)}</td>
+      <td><button class="btn-sm" data-i="${i}" data-act="detail">逐題</button><button class="btn-sm btn-danger" data-i="${i}" data-act="del">刪除</button></td></tr>
+      <tr id="det-${i}" class="detail hidden"><td colspan="11"></td></tr>`).join("");
+  $("recTable").querySelectorAll("button[data-act]").forEach((b) => b.onclick = () => (b.dataset.act === "del" ? delRecord(+b.dataset.i) : toggleDetail(+b.dataset.i)));
+}
+
+function toggleDetail(i) {
+  const tr = $("det-" + i);
+  if (tr.classList.toggle("hidden")) return;
+  let d = []; try { d = JSON.parse(records[i].details || "[]"); } catch (e) {}
+  tr.firstElementChild.innerHTML = `<table>${d.map((x, j) => `<tr><td>${j + 1}. ${esc(x.q)}</td>
+    <td>學生：${esc((x.a || []).map((v) => v || "空").join("、"))}${x.to ? "（時間到）" : ""}</td>
+    <td>答案：${esc((x.ans || []).join("、"))}</td><td style="color:${x.ok ? "var(--ok)" : "var(--bad)"}">${x.ok ? "○" : "✕"}</td>
+    <td>${x.sec} 秒</td><td>${records[i].mode === "ranked" ? x.s + " 分" : ""}</td></tr>`).join("")}</table>`;
+}
+
+async function delRecord(i) {
+  const r = records[i];
+  if (!confirm(`確定刪除 ${r.account}（${r.nickname}）${fmtTime(r.createdAt)} 的這筆紀錄？${r.mode === "ranked" ? "\n排行榜會自動用他剩下的成績重新計算。" : ""}`)) return;
+  try {
+    await deleteDoc(doc(db, "attempts", r.id));
+    if (r.mode === "ranked") await recomputeLeaderboard(r.account, r.gameId, r.season, r.classId);
+    records.splice(i, 1); renderRecords();
+  } catch (e) { alert("刪除失敗：" + (e.code || e.message)); }
+}
+
+async function recomputeLeaderboard(account, gameId, s, classId) {
+  const snap = await getDocs(query(collection(db, "attempts"), where("account", "==", account)));
+  const list = [];
+  snap.forEach((d) => { const x = d.data(); if (x.gameId === gameId && x.season === s && x.mode === "ranked") list.push(x); });
+  const ref = doc(db, "leaderboard", lbDocId(gameId, s, account));
+  if (!list.length) return deleteDoc(ref);
+  list.sort(compareEntries);
+  const b = list[0];
+  const u = await getDocs(query(collection(db, "users"), where("account", "==", account)));
+  let nickname = b.nickname; u.forEach((d) => { if (!d.data().replacedBy) nickname = d.data().nickname; });
+  await setDoc(ref, { gameId, season: s, account, classId, nickname, score: b.score, totalTime: b.totalTime, updatedAt: serverTimestamp() });
+}
+
+$("recExport").onclick = () => {
+  if (!records.length) return alert("請先查詢");
+  const head = ["時間", "班級", "座號", "帳號", "暱稱", "遊戲", "模式", "分數", "答對", "總題數", "用時(秒)", "期別"];
+  const rows = records.map((r) => [fmtTime(r.createdAt), r.classId, r.seat, r.account, r.nickname, gameTitle(r.gameId),
+    modeName(r.mode), r.mode === "ranked" ? r.score : "", r.correct, r.total, r.totalTime, r.season]);
+  const csv = [head, ...rows].map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
+  const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `作答紀錄_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+};
+
+// =====================================================
+// 期別
+// =====================================================
+$("seasonBtn").onclick = async () => {
+  const name = $("newSeason").value.trim().replace(/\//g, "-");
+  if (!name) return alert("請輸入新期別名稱");
+  if (name === season) return alert("跟目前期別相同");
+  if (!confirm(`確定開始「${name}」？所有遊戲的排行榜會重新開始。`)) return;
+  await setDoc(doc(db, "settings", "global"), { season: name });
+  season = name;
+  $("curSeason").textContent = name; $("season").textContent = "目前期別：" + name;
+  $("seasonMsg").textContent = `已開始「${name}」`;
+  loadSeasonsList();
+};
+</script>
+</body>
+</html>

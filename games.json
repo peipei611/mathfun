@@ -1,0 +1,10 @@
+[
+  {
+    "id": "line-equation",
+    "title": "直線方程式大挑戰",
+    "unit": "直線方程式",
+    "description": "斜率、截距、一般式，10 題限時挑戰",
+    "folder": "games/line-equation",
+    "open": true
+  }
+]

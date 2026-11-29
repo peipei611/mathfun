@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>直線方程式大挑戰</title>
+<link rel="stylesheet" href="../../common/style.css">
+<link rel="stylesheet" href="game.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="../../index.html">← 回選單</a><span class="spacer"></span><span id="who"></span>
+  </div>
+
+  <div id="loading" class="card px">載入中…</div>
+
+  <!-- 開始畫面 -->
+  <div id="startBox" class="card hidden">
+    <div class="start-head">
+      <div id="startAvatar" class="avatar-box"></div>
+      <div><h1 id="startTitle">直線方程式大挑戰</h1><div id="startLevel"></div></div>
+    </div>
+    <div id="startRules"></div>
+    <button id="startBtn" class="btn-primary btn-block">開始！</button>
+  </div>
+
+  <!-- 作答畫面 -->
+  <div id="playBox" class="hidden">
+    <div class="hud">
+      <div class="hud-avatar" id="hudAvatar"></div>
+      <div class="hud-info">
+        <div class="hud-row"><span id="qNo"></span><span class="spacer"></span><span id="scoreNow"></span></div>
+        <div id="timerWrap" class="timer"><div id="timerBar"></div></div>
+        <div id="timerText" class="timer-text"></div>
+      </div>
+      <div id="combo" class="combo hidden"></div>
+      <div id="fx" class="fx"></div>
+    </div>
+    <div class="card q-card">
+      <div id="qType" class="muted small px"></div>
+      <div id="qPrompt" class="q-prompt"></div>
+    </div>
+    <div id="blanks" class="blanks"></div>
+    <div id="hint" class="hint"></div>
+    <div id="feedback" class="feedback hidden"></div>
+    <div id="keypad"></div>
+  </div>
+
+  <!-- 結算畫面 -->
+  <div id="resultBox" class="hidden">
+    <div class="card result-card">
+      <div id="resultAvatar" class="result-avatar"></div>
+      <div id="resultMode" class="px muted"></div>
+      <div id="resultScore" class="big-score"></div>
+      <div id="resultStats" class="muted"></div>
+      <div id="resultLevel" class="result-level"></div>
+      <div id="resultRank" class="result-rank"></div>
+      <div id="resultUnlock"></div>
+      <div class="result-actions">
+        <button id="againBtn" class="btn-primary">再玩一次</button>
+        <a id="lbLink" class="btn" href="../../leaderboard.html?game=line-equation">排行榜</a>
+        <a class="btn" href="../../index.html">回選單</a>
+      </div>
+    </div>
+    <div class="card">
+      <h2>逐題檢討</h2>
+      <div id="review"></div>
+    </div>
+  </div>
+</div>
+<script type="module" src="game.js"></script>
+</body>
+</html>
