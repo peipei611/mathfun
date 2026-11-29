@@ -153,7 +153,7 @@ function genType3(kind) {
   explain.push(`→ ${equationHTML(a, b, c)}，所以 a = ${numStr(a)}、b = ${numStr(b)}、c = ${numStr(c)}`);
   return {
     type: 3, key: `3:${a},${b},${x0},${y0}`,
-    promptHTML: `斜率 ${slopeText}，通過點 <span class="math">${pointHTML(x0, y0)}</span>，寫成一般式 <span class="math"><i>ax</i> + <i>by</i> + <i>c</i> = 0</span>`,
+    promptHTML: `斜率${slope.none ? "" : " "}${slopeText}，通過點 <span class="math">${pointHTML(x0, y0)}</span>，寫成一般式 <span class="math"><i>ax</i> + <i>by</i> + <i>c</i> = 0</span>`,
     blanks: [
       { label: "a", answer: num(a) },
       { label: "b", answer: num(b) },
