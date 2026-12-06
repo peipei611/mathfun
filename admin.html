@@ -46,6 +46,18 @@
     </div>
     <div id="preview"></div>
     <div id="createLog" class="log hidden"></div>
+
+    <hr style="border:0;border-top:2px dashed var(--line);margin:24px 0">
+    <h2>批次重設密碼</h2>
+    <p class="muted">每行一位學生：<b>班級、座號、新密碼</b>（格式跟建立帳號一樣，可以直接從試算表複製）。<br>
+      學生用新密碼登入後，會被要求再改成自己的密碼；成績、暱稱、角色都會保留。還沒登入過的學生，第一次登入時照常取暱稱、選動物。</p>
+    <textarea id="resetText" placeholder="106,1,new123&#10;106,2,new124&#10;114,1,new789"></textarea>
+    <div class="row" style="margin-top:10px">
+      <button id="resetPreviewBtn">檢查名單</button>
+      <button id="resetRunBtn" class="btn-primary" disabled>重設密碼</button>
+    </div>
+    <div id="resetPreview"></div>
+    <div id="resetLog" class="log hidden"></div>
   </section>
 
   <!-- 學生名單 -->
@@ -239,6 +251,72 @@ async function loadStudents() {
 }
 $("stuReload").onclick = loadStudents; $("stuGame").onchange = loadStudents; $("stuClass").onchange = loadStudents;
 
+// 重設密碼：免費方案無法直接改別人的密碼，所以建立一個新的登入帳號，把資料（成績、暱稱、角色）轉過去
+async function resetPassword(s, pw) {
+  const email = `${s.account}.r${Date.now()}@${EMAIL_DOMAIN}`;
+  let cred, tries = 0;
+  for (;;) {
+    try { cred = await createUserWithEmailAndPassword(creatorAuth, email, pw); break; }
+    catch (e) { if (e.code === "auth/too-many-requests" && tries++ < 5) await sleep(10000); else throw e; }
+  }
+  const { uid: _old, ...data } = s;
+  await setDoc(doc(db, "users", cred.user.uid), { ...data, mustChangePassword: true, disabled: false, createdAt: serverTimestamp() });
+  await setDoc(doc(db, "accounts", s.account), { email, uid: cred.user.uid });
+  await updateDoc(doc(db, "users", s.uid), { disabled: true, replacedBy: cred.user.uid });
+  await signOut(creatorAuth);
+}
+
+// 批次重設密碼
+let resetList = [];
+$("resetText").addEventListener("input", () => ($("resetRunBtn").disabled = true));
+$("resetPreviewBtn").onclick = async () => {
+  $("resetPreview").innerHTML = '<p class="muted">檢查中…</p>';
+  const uSnap = await getDocs(collection(db, "users"));
+  const byAcc = {};
+  uSnap.forEach((d) => { const x = d.data(); if (x.role === "student" && !x.replacedBy) byAcc[x.account] = { uid: d.id, ...x }; });
+  const seen = new Set();
+  const lines = $("resetText").value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  resetList = lines.map((line, i) => {
+    const parts = line.split(/[\t,，\s]+/).filter(Boolean);
+    const [classId, seatStr, password] = parts;
+    const seat = parseInt(seatStr, 10);
+    let err = "", note = "";
+    if (parts.length < 3) err = "欄位不足（需要班級、座號、新密碼）";
+    else if (!/^\d+$/.test(classId)) err = "班級要是數字";
+    else if (!(seat >= 1 && seat <= 99)) err = "座號要是 1～99";
+    else if (password.length < 6) err = "密碼至少 6 個字元";
+    const account = err ? "" : makeAccount(classId, seat);
+    const stu = account ? byAcc[account] : null;
+    if (!err && seen.has(account)) err = "名單中重複";
+    if (!err && !stu) err = "找不到這個帳號";
+    if (account) seen.add(account);
+    if (stu && !err) note = stu.disabled ? "注意：這個帳號目前是停用的，重設後會變成啟用" : stu.mustChangePassword ? "還沒登入過" : "已登入過，學生要用新密碼再改一次";
+    return { line: i + 1, classId, seat, password, account, stu, err, note };
+  });
+  const bad = resetList.filter((p) => p.err).length;
+  $("resetPreview").innerHTML = `<p class="muted">共 ${resetList.length} 位${bad ? `，<span style="color:var(--bad)">${bad} 行有問題，請修正後再檢查</span>` : "，沒有問題"}</p>
+    <div class="table-scroll"><table><tr><th>行</th><th>帳號</th><th>暱稱</th><th>新密碼</th><th>檢查</th></tr>
+    ${resetList.map((p) => `<tr><td>${p.line}</td><td>${p.account || esc(p.classId || "")}</td><td>${esc(p.stu?.nickname || "")}</td>
+      <td>${esc(p.password || "")}</td><td style="color:${p.err ? "var(--bad)" : "var(--ok)"}">${p.err || "OK・" + p.note}</td></tr>`).join("")}
+    </table></div>`;
+  $("resetRunBtn").disabled = bad > 0 || resetList.length === 0;
+};
+
+$("resetRunBtn").onclick = async () => {
+  if (!confirm(`確定要重設 ${resetList.length} 位學生的密碼嗎？`)) return;
+  $("resetRunBtn").disabled = true; $("resetPreviewBtn").disabled = true;
+  const log = $("resetLog"); log.classList.remove("hidden"); log.innerHTML = "";
+  const write = (cls, t) => { log.insertAdjacentHTML("beforeend", `<div class="${cls}">${esc(t)}</div>`); log.scrollTop = 1e9; };
+  let okN = 0, errN = 0;
+  for (const p of resetList) {
+    try { await resetPassword(p.stu, p.password); write("ok", `${p.account}：完成`); okN++; }
+    catch (e) { write("err", `${p.account}：失敗，${e.code || e.message}`); errN++; }
+    await sleep(300);
+  }
+  write("ok", `完成：成功 ${okN}、失敗 ${errN}。失敗的可以修正後再檢查一次、重新執行。`);
+  $("resetPreviewBtn").disabled = false;
+};
+
 async function stuAction(act, s) {
   try {
     if (act === "nick") {
@@ -263,14 +341,7 @@ async function stuAction(act, s) {
       const pw = prompt(`為 ${s.account}（${s.nickname || "未設定暱稱"}）設定新的密碼（至少 6 個字元）。\n學生用新密碼登入後，會被要求再改一次密碼。\n成績和暱稱都會保留。`);
       if (pw === null) return;
       if (pw.length < 6) return alert("密碼至少 6 個字元");
-      // 免費方案無法直接改別人的密碼：建立一個新的登入帳號，把資料轉過去
-      const email = `${s.account}.r${Date.now()}@${EMAIL_DOMAIN}`;
-      const cred = await createUserWithEmailAndPassword(creatorAuth, email, pw);
-      const { uid: _old, ...data } = s;
-      await setDoc(doc(db, "users", cred.user.uid), { ...data, mustChangePassword: true, disabled: false, createdAt: serverTimestamp() });
-      await setDoc(doc(db, "accounts", s.account), { email, uid: cred.user.uid });
-      await updateDoc(doc(db, "users", s.uid), { disabled: true, replacedBy: cred.user.uid });
-      await signOut(creatorAuth);
+      await resetPassword(s, pw);
       alert(`完成！${s.account} 的新密碼已設定。`);
     }
     loadStudents();
