@@ -200,9 +200,10 @@ async function renderMenu() {
       <div class="muted">${esc(g.description || "")}</div>
       ${isAdmin ? "" : `<div class="lvrow" id="lv-${esc(g.id)}">　</div>`}
       ${locked ? '<div class="muted small" style="margin-top:8px">老師還沒開放這個遊戲</div>' : `
-      <div class="actions">
+      <div class="actions ${g.battle ? "four" : ""}">
         <a class="btn btn-primary" href="${url}">正式挑戰</a>
         <a class="btn" href="${url}?mode=practice">練習區</a>
+        ${g.battle ? `<a class="btn btn-blue" href="${g.folder}/${g.battle}">雙人對戰</a>` : ""}
         <a class="btn" href="leaderboard.html?game=${encodeURIComponent(g.id)}">排行榜</a>
       </div>`}
     </div>`;

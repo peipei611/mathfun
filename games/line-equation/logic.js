@@ -279,3 +279,32 @@ export function scoreFor(correct, usedSec, limitSec) {
   const remain = Math.max(0, limitSec - usedSec);
   return 100 + Math.round((100 * remain) / limitSec);
 }
+
+// ---------- 雙人對戰：一場 5 題 ----------
+// 題型 1、2、3、4 各一題，再隨機多抽一題；依題型順序。
+// 題型 1～3 每題 1/3 機率是特殊題；題型 4 隨機平行或垂直。
+export const BATTLE_COUNT = 5;
+export function generateBattleRound() {
+  const types = [1, 2, 3, 4, rand(1, 4)].sort((a, b) => a - b);
+  const out = [];
+  const seen = new Set();
+  for (const t of types) {
+    const kind = t === 4 ? pick(["parallel", "perpendicular"])
+      : Math.random() < 1 / 3 ? pick(["horizontal", "vertical"]) : "general";
+    let q;
+    do { q = GEN[t](kind); } while (seen.has(q.key));
+    seen.add(q.key);
+    q.time = TYPES[t].time;
+    out.push(q);
+  }
+  return out;
+}
+
+// 對戰勝負：先比答對題數，再比總時間（相差 3 秒內平手）；兩人都 0 題答對算平手
+// a、b 為 {correct, time}；回傳 1（a 勝）、-1（b 勝）、0（平手）
+export function battleOutcome(a, b) {
+  if (a.correct === 0 && b.correct === 0) return 0;
+  if (a.correct !== b.correct) return a.correct > b.correct ? 1 : -1;
+  if (Math.abs(a.time - b.time) <= 3) return 0;
+  return a.time < b.time ? 1 : -1;
+}

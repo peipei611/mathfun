@@ -88,5 +88,55 @@ service cloud.firestore {
       ));
       allow delete: if isAdmin();
     }
+  
+    // ---------- 雙人對戰 ----------
+    // 房間：房號就是文件 id；房主建立、對手加入，之後雙方各自寫入作答結果與心跳
+    match /rooms/{code} {
+      function inRoom() {
+        return resource.data.host.uid == request.auth.uid
+          || (resource.data.guest != null && resource.data.guest.uid == request.auth.uid);
+      }
+      function newRoomByMe() {
+        let d = request.resource.data;
+        return isActiveStudent() && d.host.uid == request.auth.uid && d.host.account == me().account
+          && d.status == 'waiting' && d.guest == null && d.code == code;
+      }
+      allow read: if signedIn();
+      allow create: if newRoomByMe();
+      allow update: if isAdmin()
+        || (signedIn() && inRoom())
+        // 加入房間
+        || (isActiveStudent() && resource.data.status == 'waiting' && resource.data.guest == null
+            && request.time < resource.data.expireAt
+            && request.resource.data.guest.uid == request.auth.uid
+            && request.resource.data.guest.account == me().account
+            && request.resource.data.status == 'playing'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['guest', 'status', 'startedAt']))
+        // 舊房間已結束或失效，可以用同一個房號開新房間
+        || (newRoomByMe() && (
+            resource.data.status in ['finished', 'aborted', 'expired', 'cancelled']
+            || (resource.data.status == 'waiting' && request.time > resource.data.expireAt)
+            || (resource.data.status == 'playing' && request.time > resource.data.expireAt + duration.value(30, 'm'))));
+      allow delete: if isAdmin();
+    }
+
+    // 對戰紀錄：由房主在打完後寫入
+    match /battles/{id} {
+      allow read: if signedIn();
+      allow create: if isActiveStudent() && request.resource.data.host.account == me().account;
+      allow update, delete: if isAdmin();
+    }
+
+    // 對戰積分：每人每遊戲每期一筆，只能寫自己的
+    match /battleboard/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin() || (
+        isActiveStudent()
+        && request.resource.data.account == me().account
+        && request.resource.data.classId == me().classId
+        && request.resource.data.nickname == me().nickname
+        && id == request.resource.data.gameId + '__' + request.resource.data.season + '__' + request.resource.data.account
+      );
+    }
   }
 }

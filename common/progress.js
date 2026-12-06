@@ -28,7 +28,8 @@ export function levelBadge(score, opts = {}) {
 // r1400 正式挑戰單回合 1400 分以上的次數、pCount 練習次數、pPerfect 練習全對次數
 // v 是統計格式版本：新增統計項目時加 1，舊帳號會自動從過去紀錄重新計算
 export const STATS_VERSION = 2;
-export const EMPTY_STATS = { v: STATS_VERSION, rCount: 0, rPerfect: 0, rMax: 0, r1400: 0, pCount: 0, pPerfect: 0 };
+// bWins 對戰勝場（只算有計分的場次）
+export const EMPTY_STATS = { v: STATS_VERSION, rCount: 0, rPerfect: 0, rMax: 0, r1400: 0, pCount: 0, pPerfect: 0, bWins: 0 };
 
 export function addRound(stats, { mode, score, correct, total }) {
   const s = { ...EMPTY_STATS, ...(stats || {}) };
@@ -52,6 +53,8 @@ export const UNLOCKS = {
   medal:      { text: "正式挑戰有 5 回合 10 題全對",   ok: (s) => s.rPerfect >= 5,  prog: (s) => [s.rPerfect, 5] },
   crown:      { text: "正式挑戰單回合拿到 1600 分以上", ok: (s) => s.rMax >= 1600,   prog: (s) => [Math.min(s.rMax, 1600), 1600] },
   sword:      { text: "正式挑戰有 3 回合達 1400 分",   ok: (s) => s.r1400 >= 3,     prog: (s) => [s.r1400, 3] },
+  silverchain:{ text: "雙人對戰勝利 10 場",            ok: (s) => s.bWins >= 10,    prog: (s) => [s.bWins, 10] },
+  goldchain:  { text: "雙人對戰勝利 20 場",            ok: (s) => s.bWins >= 20,    prog: (s) => [s.bWins, 20] },
 };
 
 export function isUnlocked(id, stats) {

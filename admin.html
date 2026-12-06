@@ -30,6 +30,7 @@
     <button data-tab="create" class="active">建立帳號</button>
     <button data-tab="students">學生名單</button>
     <button data-tab="records">作答紀錄</button>
+    <button data-tab="battles">對戰紀錄</button>
     <button data-tab="seasons">排行榜期別</button>
   </div>
 
@@ -70,6 +71,20 @@
     <div class="row"><button id="recLoad" class="btn-primary">查詢</button><button id="recExport">匯出 CSV（Excel 可開）</button>
       <span id="recCount" class="muted small"></span></div>
     <div class="table-scroll" style="margin-top:10px"><table id="recTable"></table></div>
+  </section>
+
+  <!-- 對戰紀錄 -->
+  <section id="tab-battles" class="card hidden">
+    <h2>雙人對戰紀錄</h2>
+    <p class="muted small">只會記錄打完的對戰；中途有人離開的對戰不計分，也不會留下紀錄。積分：勝 +10、平 +5、敗 +1。</p>
+    <div class="filters">
+      <input id="btDate" type="text" placeholder="日期，例如 2026-12-06（空白＝全部）">
+      <select id="btClass"></select>
+      <input id="btAccount" type="text" placeholder="帳號，例如 10605">
+    </div>
+    <div class="row"><button id="btLoad" class="btn-primary">查詢</button><button id="btExport">匯出 CSV（Excel 可開）</button>
+      <span id="btCount" class="muted small"></span></div>
+    <div class="table-scroll" style="margin-top:10px"><table id="btTable"></table></div>
   </section>
 
   <!-- 期別 -->
@@ -117,7 +132,7 @@ document.querySelectorAll("#tabs button").forEach((b) => b.onclick = () => {
 const gameOpts = games.map((g) => `<option value="${esc(g.id)}">${esc(g.title)}</option>`).join("");
 const classOpts = `<option value="">全部班級</option>` + CLASSES.map((c) => `<option value="${c}">${c} 班</option>`).join("");
 $("stuGame").innerHTML = gameOpts; $("recGame").innerHTML = `<option value="">全部遊戲</option>` + gameOpts;
-$("stuClass").innerHTML = classOpts; $("recClass").innerHTML = classOpts;
+$("stuClass").innerHTML = classOpts; $("recClass").innerHTML = classOpts; $("btClass").innerHTML = classOpts;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fmtTime = (ts) => ts?.toDate ? ts.toDate().toLocaleString("zh-TW", { hour12: false }) : "";
@@ -349,6 +364,45 @@ $("recExport").onclick = () => {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = `作答紀錄_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+};
+
+// =====================================================
+// 對戰紀錄
+// =====================================================
+let battles = [];
+const pName = (p) => `${p.classId}-${String(p.account).slice(-2)} ${p.nickname}`;
+const winText = (b) => (b.winner === "draw" ? "平手" : b.winner === "host" ? b.host.nickname : b.guest.nickname);
+$("btLoad").onclick = async () => {
+  $("btTable").innerHTML = "<tr><td>載入中…</td></tr>";
+  const date = $("btDate").value.trim(), cls = $("btClass").value, acc = $("btAccount").value.trim();
+  const q = date ? query(collection(db, "battles"), where("date", "==", date))
+    : acc ? query(collection(db, "battles"), where("players", "array-contains", acc)) : collection(db, "battles");
+  const snap = await getDocs(q);
+  battles = [];
+  snap.forEach((d) => {
+    const x = { id: d.id, ...d.data() };
+    if (acc && !x.players.includes(acc)) return;
+    if (cls && x.host.classId !== cls && x.guest.classId !== cls) return;
+    battles.push(x);
+  });
+  battles.sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
+  $("btCount").textContent = `共 ${battles.length} 場`;
+  $("btTable").innerHTML = `<tr><th>時間</th><th>玩家 A</th><th>答對／秒</th><th>玩家 B</th><th>答對／秒</th><th>勝者</th><th>計分</th><th>積分 A／B</th></tr>`
+    + battles.map((b) => `<tr><td class="small">${fmtTime(b.createdAt)}</td>
+      <td>${esc(pName(b.host))}</td><td>${b.host.correct}／${b.host.time}</td>
+      <td>${esc(pName(b.guest))}</td><td>${b.guest.correct}／${b.guest.time}</td>
+      <td>${esc(winText(b))}</td><td>${b.counted ? "是" : `<span class="muted small">否：${esc(b.reason)}</span>`}</td><td>${b.hPts}／${b.gPts}</td></tr>`).join("");
+};
+$("btExport").onclick = () => {
+  if (!battles.length) return alert("請先查詢");
+  const head = ["時間", "日期", "期別", "玩家A帳號", "玩家A暱稱", "A答對", "A秒數", "玩家B帳號", "玩家B暱稱", "B答對", "B秒數", "勝者", "計分", "A積分", "B積分"];
+  const rows = battles.map((b) => [fmtTime(b.createdAt), b.date, b.season, b.host.account, b.host.nickname, b.host.correct, b.host.time,
+    b.guest.account, b.guest.nickname, b.guest.correct, b.guest.time, winText(b), b.counted ? "是" : "否", b.hPts, b.gPts]);
+  const csv = [head, ...rows].map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+  a.download = `對戰紀錄_${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
 };
 

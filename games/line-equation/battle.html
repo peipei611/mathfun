@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="../../icons/favicon-32.png">
+<link rel="manifest" href="../../manifest.json">
+<meta name="apple-mobile-web-app-title" content="數學小遊戲">
+<meta name="theme-color" content="#5ec8f2">
+<title>直線方程式・雙人對戰</title>
+<link rel="stylesheet" href="../../common/style.css">
+<link rel="stylesheet" href="game.css">
+<link rel="stylesheet" href="battle.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <a href="../../index.html" id="backLink">← 回選單</a><span class="spacer"></span><span id="who"></span>
+  </div>
+
+  <div id="loading" class="card px">載入中…</div>
+
+  <!-- 大廳：建立或加入房間 -->
+  <div id="lobbyBox" class="hidden">
+    <h1>雙人對戰</h1>
+    <div class="card">
+      <h2>建立房間</h2>
+      <p class="muted">建立後會得到 4 位數房號，請同學輸入房號加入。一場 5 題，兩人同時作答。</p>
+      <button id="createBtn" class="btn-primary btn-block">建立房間</button>
+    </div>
+    <div class="card">
+      <h2>加入房間</h2>
+      <input id="codeInput" type="text" inputmode="numeric" maxlength="4" placeholder="輸入 4 位數房號" class="code-input">
+      <button id="joinBtn" class="btn-blue btn-block">加入</button>
+    </div>
+    <div id="lobbyMsg" class="msg err"></div>
+    <div class="card small muted">
+      計分：勝 +10、平 +5、敗 +1。同一位同學每天最多算 3 場，每人每天最多算 10 場。中途有人離開，整場不計分。
+    </div>
+    <a class="btn btn-block" href="../../leaderboard.html?game=line-equation&type=battle">對戰排行榜</a>
+  </div>
+
+  <!-- 等待對手 -->
+  <div id="waitBox" class="card hidden wait-card">
+    <div class="muted px">房號</div>
+    <div id="roomCode" class="room-code"></div>
+    <div id="waitAvatar" class="wait-avatar"></div>
+    <div class="px">等待對手加入…</div>
+    <div id="waitTimer" class="muted"></div>
+    <button id="cancelBtn" class="btn-block">取消房間</button>
+  </div>
+
+  <!-- 對戰中 -->
+  <div id="playBox" class="hidden">
+    <div class="vs">
+      <div class="vs-side" id="meSide"></div>
+      <div class="vs-mid px"><div id="qNo"></div><div class="vs-txt">VS</div></div>
+      <div class="vs-side" id="oppSide"></div>
+    </div>
+    <div class="timer"><div id="timerBar"></div></div>
+    <div id="timerText" class="timer-text"></div>
+    <div class="card q-card">
+      <div id="qType" class="muted small px"></div>
+      <div id="qPrompt" class="q-prompt"></div>
+    </div>
+    <div id="blanks" class="blanks"></div>
+    <div id="hint" class="hint"></div>
+    <div id="feedback" class="feedback hidden"></div>
+    <div id="keypad"></div>
+  </div>
+
+  <!-- 結果 -->
+  <div id="resultBox" class="hidden">
+    <div class="card result-card">
+      <div id="resultTitle" class="battle-title"></div>
+      <div class="vs result-vs">
+        <div class="vs-side" id="resMe"></div>
+        <div class="vs-mid px">VS</div>
+        <div class="vs-side" id="resOpp"></div>
+      </div>
+      <div id="resultPts" class="result-rank"></div>
+      <div id="resultUnlock"></div>
+      <div class="result-actions">
+        <button id="againBtn" class="btn-primary">再來一場</button>
+        <a class="btn" href="../../leaderboard.html?game=line-equation&type=battle">對戰排行</a>
+        <a class="btn" href="../../index.html">回選單</a>
+      </div>
+    </div>
+    <div class="card">
+      <h2>逐題結果</h2>
+      <div id="review"></div>
+    </div>
+  </div>
+
+  <!-- 中斷 -->
+  <div id="abortBox" class="card hidden" style="text-align:center">
+    <h2 id="abortTitle">對戰中斷</h2>
+    <p id="abortMsg" class="muted"></p>
+    <button id="abortBack" class="btn-primary btn-block">回到對戰大廳</button>
+  </div>
+</div>
+<script type="module" src="battle.js"></script>
+</body>
+</html>

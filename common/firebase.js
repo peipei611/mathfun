@@ -6,7 +6,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, collection,
-  query, where, getDocs, serverTimestamp, writeBatch,
+  query, where, getDocs, serverTimestamp, writeBatch, onSnapshot, runTransaction, Timestamp, increment,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig, EMAIL_DOMAIN, ADMIN_ACCOUNT } from "./firebase-config.js";
 
@@ -16,6 +16,7 @@ export const db = getFirestore(app);
 export {
   doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, collection, query, where,
   getDocs, serverTimestamp, writeBatch, updatePassword, createUserWithEmailAndPassword,
+  onSnapshot, runTransaction, Timestamp, increment,
   initializeApp, getAuth, signOut,
 };
 

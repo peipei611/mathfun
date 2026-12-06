@@ -100,6 +100,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .game-card .lvrow { margin-top: 8px; font-size: 14px; }
 .game-card .actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-top: 14px; }
 .game-card .actions .btn { font-size: 14px; padding: 9px 2px; }
+.game-card .actions.four { grid-template-columns: 1fr 1fr; }
 .game-card.locked { opacity: .6; }
 
 /* 換裝 */

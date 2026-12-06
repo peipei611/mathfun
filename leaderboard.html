@@ -15,6 +15,7 @@
 <div class="wrap">
   <div class="topbar"><a href="index.html">← 回選單</a><span class="spacer"></span><span id="season" class="tag"></span></div>
   <h1 id="title">排行榜</h1>
+  <div class="tabs" id="typeTabs"></div>
   <div class="tabs" id="tabs"></div>
   <div class="card">
     <div id="list" class="muted px">載入中…</div>
@@ -28,14 +29,27 @@ import { fetchLeaderboard, rankList } from "./common/scores.js";
 import { fetchProfiles } from "./common/player.js";
 import { renderAvatar } from "./common/avatar.js";
 import { levelBadge } from "./common/progress.js";
+import { fetchBattleboard } from "./common/battle.js";
 
-const gameId = new URLSearchParams(location.search).get("game");
+const params = new URLSearchParams(location.search);
+const gameId = params.get("game");
+let type = params.get("type") === "battle" ? "battle" : "ranked";
 const { profile } = await requireLogin();
 const games = await loadGames();
 const game = games.find((g) => g.id === gameId);
 document.getElementById("title").textContent = (game ? game.title : gameId) + "・排行榜";
 
-const [{ list, season }, profiles] = await Promise.all([fetchLeaderboard(gameId), fetchProfiles().catch(() => ({}))]);
+const [{ list, season }, profiles, bb] = await Promise.all([
+  fetchLeaderboard(gameId), fetchProfiles().catch(() => ({})), fetchBattleboard(gameId).catch(() => ({ list: [] })),
+]);
+// 正式挑戰的最佳分（對戰榜上顯示等級用）
+const bestOf = {}; list.forEach((x) => (bestOf[x.account] = x.score));
+// 對戰榜依班級篩選後重新排名
+function rankBattle(classId) {
+  const arr = bb.list.filter((x) => !classId || x.classId === classId);
+  let rank = 0, prev = null;
+  return arr.map((x, i) => { if (!prev || prev.points !== x.points || prev.w !== x.w || prev.l !== x.l) rank = i + 1; prev = x; return { ...x, rank }; });
+}
 document.getElementById("season").textContent = season;
 
 const tabs = [...CLASSES.map((c) => ({ id: c, name: `${c} 班` })), { id: "", name: "兩班合併" }];
@@ -45,10 +59,14 @@ const avatarOf = (acc) => profiles[acc]?.avatar || { animal: "cat" };
 const nameOf = (x) => profiles[x.account]?.nickname || x.nickname;
 
 function render() {
+  document.getElementById("typeTabs").innerHTML = [["ranked", "正式挑戰"], ["battle", "雙人對戰"]].map(([id, n]) =>
+    `<button class="${id === type ? "active" : ""}" data-type="${id}">${n}</button>`).join("");
+  document.querySelectorAll("#typeTabs button").forEach((b) => b.onclick = () => { type = b.dataset.type; render(); });
   document.getElementById("tabs").innerHTML = tabs.map((t) =>
     `<button class="${t.id === current ? "active" : ""}" data-id="${t.id}">${t.name}</button>`).join("");
   document.querySelectorAll("#tabs button").forEach((b) => b.onclick = () => { current = b.dataset.id; render(); });
 
+  if (type === "battle") return renderBattle();
   const ranked = rankList(list, current);
   const top = ranked.slice(0, 10);
   document.getElementById("list").innerHTML = top.length === 0
@@ -68,6 +86,27 @@ function render() {
   box.innerHTML = me
     ? `<div class="row">${renderAvatar(profile.avatar, "happy", 52)}<div>你目前第 <b class="px">${me.rank}</b> 名（共 ${ranked.length} 人上榜）<br>${levelBadge(me.score)} 最佳 ${me.score} 分、${me.totalTime} 秒</div></div>`
     : (current && current !== profile.classId ? `你不在這個班級的榜上` : `你這一期還沒有正式挑戰的成績`);
+}
+function renderBattle() {
+  const ranked = rankBattle(current);
+  const top = ranked.slice(0, 10);
+  const rec = (x) => `${x.w} 勝 ${x.d} 平 ${x.l} 敗`;
+  document.getElementById("list").innerHTML = top.length === 0
+    ? "這一期還沒有人對戰，找同學來一場吧！"
+    : top.map((x) => `<div class="lb-row ${x.account === profile.account ? "me" : ""}">
+        <div class="lb-rank r${x.rank}">${x.rank}</div>
+        ${renderAvatar(avatarOf(x.account), x.rank <= 3 ? "happy" : "normal", 52)}
+        <div class="lb-name"><div class="n">${esc(nameOf(x))}</div>
+          <div>${levelBadge(bestOf[x.account])} <span class="muted small">${rec(x)}${current ? "" : `・${esc(x.classId)} 班`}</span></div></div>
+        <div class="lb-score">${x.points}<small>積分</small></div>
+      </div>`).join("");
+  const me = ranked.find((x) => x.account === profile.account);
+  const box = document.getElementById("mine");
+  if (profile.role === "admin") { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  box.innerHTML = me
+    ? `<div class="row">${renderAvatar(profile.avatar, "happy", 52)}<div>你目前第 <b class="px">${me.rank}</b> 名（共 ${ranked.length} 人）<br>對戰積分 ${me.points}・${rec(me)}</div></div>`
+    : (current && current !== profile.classId ? `你不在這個班級的榜上` : `你這一期還沒有計分的對戰`);
 }
 render();
 </script>

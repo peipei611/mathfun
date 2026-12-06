@@ -215,6 +215,8 @@ export const ACCESSORIES = {
   bowtie:     { slot: "neck", name: "領結", outline: true },
   scarf:      { slot: "neck", name: "圍巾", outline: true },
   medal:      { slot: "neck", name: "金牌", outline: true },
+  silverchain:{ slot: "neck", name: "銀項鍊", outline: true },
+  goldchain:  { slot: "neck", name: "金項鍊", outline: true },
   pencil:     { slot: "hand", name: "鉛筆", outline: true },
   ruler:      { slot: "hand", name: "三角尺", outline: true },
   flag:       { slot: "hand", name: "小旗子", outline: true },
@@ -314,6 +316,26 @@ function drawAccessory(id, a) {
       g.ell(11.5, 21.9, 2, 2, GOLD); g.ell(11.5, 21.9, 1.25, 1.25, GOLD_D); g.ell(11.5, 21.9, 0.7, 0.7, GOLD);
       g.dot(10.6, 21, "#fff3bf");
       break;
+    case "silverchain":
+    case "goldchain": {
+      const silver = id === "silverchain";
+      const M = silver ? "#dee2e6" : GOLD, MD = silver ? "#868e96" : GOLD_D, HL = silver ? "#ffffff" : "#fff3bf";
+      // 一顆一顆的鍊珠，沿著脖子成弧形
+      for (let i = 0; i <= 10; i++) {
+        const x = 6.6 + i * 0.98, y = 17.9 + Math.sin((i / 10) * Math.PI) * 1.6;
+        g.ell(x, y, 0.55, 0.55, i % 2 ? MD : M);
+      }
+      if (silver) { // 墜子：藍色水滴寶石
+        g.ell(11.5, 21.2, 1.25, 1.55, "#4dabf7"); g.ell(11.5, 20.1, 0.7, 0.6, M);
+        g.dot(11, 20.8, "#d0ebff");
+      } else {      // 墜子：紅寶石愛心＋金框
+        g.ell(10.8, 21, 1.05, 1, GOLD_D); g.ell(12.2, 21, 1.05, 1, GOLD_D); g.poly([[9.8, 21.3], [13.2, 21.3], [11.5, 23.1]], GOLD_D);
+        g.ell(10.85, 21, 0.7, 0.65, "#e63946"); g.ell(12.15, 21, 0.7, 0.65, "#e63946"); g.poly([[10.2, 21.2], [12.8, 21.2], [11.5, 22.5]], "#e63946");
+        g.dot(10.6, 20.7, "#ffb3b8");
+      }
+      for (const x of [7.5, 15.5]) g.dot(x, 18.6, HL);
+      break;
+    }
     case "pencil":
       g.line([[19.4, 20.4], [24.2, 12.6]], "#ffd43b", 5);
       g.line([[19.9, 20.6], [24.6, 13]], "#f59f00", 2);
