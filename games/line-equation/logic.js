@@ -51,9 +51,10 @@ export function equationHTML(a, b, c) {
 
 // ---------- 題型設定 ----------
 export const TYPES = {
-  1: { name: "已知兩點求斜率", time: 20, count: 3 },
+  1: { name: "已知兩點求斜率", time: 20, count: 2 },
   2: { name: "由一般式求斜率與截距", time: 40, count: 3 },
-  3: { name: "由斜率與一點寫一般式", time: 50, count: 4 },
+  3: { name: "由斜率與一點寫一般式", time: 50, count: 3 },
+  4: { name: "平行與垂直的直線", time: 50, count: 2 },
 };
 
 // 每題的結構：
@@ -163,14 +164,68 @@ function genType3(kind) {
   };
 }
 
-const GEN = { 1: genType1, 2: genType2, 3: genType3 };
+// ---------- 題型 4：平行或垂直於某直線、過某點 → 一般式 a, b, c ----------
+// 「x、y 部分」的顯示，例如 3x − 2y
+function lhsHTML(a, b) {
+  return equationHTML(a, b, 0).replace(" = 0", "");
+}
+function genType4(kind) {
+  let A, B, x0, y0, C, ga, gb, gc;
+  for (;;) {
+    A = rand(1, 4); B = randNZ(-4, 4);
+    if (gcd(A, B) !== 1) continue;                 // 答案約到最簡、a 為正、排除水平和鉛直線
+    x0 = rand(-10, 10); y0 = rand(-10, 10);
+    C = -(A * x0 + B * y0);
+    if (Math.abs(C) > 19) continue;
+    if (kind === "parallel") { ga = A; gb = B; }    // 平行：係數一樣
+    else if (B > 0) { ga = B; gb = -A; }           // 垂直：係數對調變號（題目的 a 也要為正）
+    else { ga = -B; gb = A; }
+    gc = rand(-19, 19);
+    if (kind === "parallel" && gc === C) continue; // 點在原直線上，平行線就是自己，排除
+    break;
+  }
+  const par = kind === "parallel";
+  // 垂直：係數對調、其中一個變號，選讓 a 為正的那一種寫法
+  const ra = par ? ga : Math.abs(gb), rb = par ? gb : (gb > 0 ? -ga : ga);
+  const k = -(ra * x0 + rb * y0);
+  const p = (v) => (v < 0 ? `(${numStr(v)})` : String(v));
+  const explain = [
+    par ? `看到平行 → x、y 係數不變：設 <span class="math">${lhsHTML(ra, rb)} + <i>k</i> = 0</span>`
+        : `看到垂直 → x、y 係數對調、其中一個變號：設 <span class="math">${lhsHTML(ra, rb)} + <i>k</i> = 0</span>`,
+    `代入點 ${pointHTML(x0, y0)}：${numStr(ra)}×${p(x0)} + ${p(rb)}×${p(y0)} + k = 0，k = ${numStr(k)}`,
+    ra < 0 ? `a 是負的，整個乘以 −1，讓 a 為正` : `已經是最簡、a 為正`,
+    `→ ${equationHTML(A, B, C)}，所以 a = ${numStr(A)}、b = ${numStr(B)}、c = ${numStr(C)}`,
+  ];
+  return {
+    type: 4, key: `4:${kind},${A},${B},${x0},${y0}`,
+    promptHTML: `求${par ? "平行" : "垂直"}於 ${equationHTML(ga, gb, gc)} 且通過點 <span class="math">${pointHTML(x0, y0)}</span> 的直線，寫成一般式 <span class="math"><i>ax</i> + <i>by</i> + <i>c</i> = 0</span>`,
+    blanks: [
+      { label: "a", answer: num(A) },
+      { label: "b", answer: num(B) },
+      { label: "c", answer: num(C) },
+    ],
+    intOnly: true, allowNone: false, explain,
+  };
+}
 
-// 產生一回合 10 題：題型 1 三題、題型 2 三題、題型 3 四題，各含 1 題特殊題，依題型順序
+const GEN = { 1: genType1, 2: genType2, 3: genType3, 4: genType4 };
+
+// 產生一回合 10 題，依題型 1 → 4 的順序：
+// 題型 1 兩題（一半機率其中一題是特殊題，至少一題一般題）
+// 題型 2、3 各三題（固定 1 題特殊題）
+// 題型 4 兩題（一題平行、一題垂直，順序隨機）
 export function generateRound() {
   const out = [];
   const seen = new Set();
-  for (const t of [1, 2, 3]) {
-    const kinds = shuffle([pick(["horizontal", "vertical"]), ...Array(TYPES[t].count - 1).fill("general")]);
+  const special = () => pick(["horizontal", "vertical"]);
+  const KINDS = {
+    1: () => (Math.random() < 0.5 ? shuffle([special(), "general"]) : ["general", "general"]),
+    2: () => shuffle([special(), "general", "general"]),
+    3: () => shuffle([special(), "general", "general"]),
+    4: () => shuffle(["parallel", "perpendicular"]),
+  };
+  for (const t of [1, 2, 3, 4]) {
+    const kinds = KINDS[t]();
     for (const k of kinds) {
       let q;
       do { q = GEN[t](k); } while (seen.has(q.key));

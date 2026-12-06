@@ -50,7 +50,7 @@ async function init() {
 }
 
 async function renderStart() {
-  const rows = [1, 2, 3].map((t) => `<li>題型 ${t}：${TYPES[t].name}（${TYPES[t].count} 題${MODE === "ranked" ? `，每題 ${TYPES[t].time} 秒` : ""}）</li>`).join("");
+  const rows = Object.keys(TYPES).map((t) => `<li>題型 ${t}：${TYPES[t].name}（${TYPES[t].count} 題${MODE === "ranked" ? `，每題 ${TYPES[t].time} 秒` : ""}）</li>`).join("");
   $("startAvatar").innerHTML = renderAvatar(avatar, "happy", 80);
   $("startTitle").textContent = MODE === "ranked" ? "直線方程式大挑戰" : "直線方程式・練習區";
   $("startRules").innerHTML = MODE === "ranked"
