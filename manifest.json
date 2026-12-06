@@ -1,0 +1,12 @@
+{
+  "name": "數學小遊戲",
+  "short_name": "數學小遊戲",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#bfe9fb",
+  "theme_color": "#5ec8f2",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
