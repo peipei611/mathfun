@@ -19,6 +19,11 @@
   .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 10px; }
   .detail { font-size: 13px; background: #f8f9fc; }
   .detail td { padding: 4px 8px; }
+  #pcTable td.num, #pcTable th.num { text-align: center; }
+  #pcTable td.zero { color: #ced4da; }
+  #pcTable tr.none td { background: var(--bad-bg); }
+  #pcTable th.g { text-align: center; border-left: 2px solid var(--line); }
+  #pcTable td.gl, #pcTable th.gl { border-left: 2px solid var(--line); }
   td .btn-sm { margin: 1px; }
 </style>
 </head>
@@ -29,6 +34,7 @@
   <div class="tabs" id="tabs">
     <button data-tab="create" class="active">建立帳號</button>
     <button data-tab="students">學生名單</button>
+    <button data-tab="playcount">遊玩次數</button>
     <button data-tab="records">作答紀錄</button>
     <button data-tab="battles">對戰紀錄</button>
     <button data-tab="seasons">排行榜期別</button>
@@ -68,6 +74,21 @@
       <button id="stuReload" class="btn-sm">重新整理</button></div>
     <p class="muted small">「最佳分數」和「等級」是目前這一期的正式挑戰成績。狀態「未啟用」代表學生還沒第一次登入改密碼。「重置裝扮」會讓學生下次登入重新選動物（已解鎖的配件不會消失）。</p>
     <div class="table-scroll"><table id="stuTable"></table></div>
+  </section>
+
+  <!-- 遊玩次數 -->
+  <section id="tab-playcount" class="card hidden">
+    <h2>遊玩次數</h2>
+    <p class="muted small">每位學生在每個遊戲的正式挑戰、練習區次數（中途離開的回合不會記錄）。<span style="background:var(--bad-bg);padding:0 4px">紅底</span>＝這段期間完全沒玩。</p>
+    <div class="filters">
+      <select id="pcClass"></select>
+      <select id="pcSeason"></select>
+      <select id="pcRange"><option value="">全部時間</option><option value="7">最近 7 天</option><option value="14">最近 14 天</option><option value="30">最近 30 天</option></select>
+      <select id="pcSort"><option value="seat">依班級座號排序</option><option value="asc">合計少的在前</option><option value="desc">合計多的在前</option></select>
+    </div>
+    <div class="row"><button id="pcLoad" class="btn-primary">查詢</button><button id="pcExport">匯出 CSV（Excel 可開）</button>
+      <span id="pcCount" class="muted small"></span></div>
+    <div class="table-scroll" style="margin-top:10px"><table id="pcTable"></table></div>
   </section>
 
   <!-- 作答紀錄 -->
@@ -139,12 +160,13 @@ document.querySelectorAll("#tabs button").forEach((b) => b.onclick = () => {
   document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("active", x === b));
   document.querySelectorAll("section").forEach((s) => s.classList.toggle("hidden", s.id !== "tab-" + b.dataset.tab));
   if (b.dataset.tab === "students") loadStudents();
+  if (b.dataset.tab === "playcount" && !pcRows.length) loadPlayCount();
 });
 
 const gameOpts = games.map((g) => `<option value="${esc(g.id)}">${esc(g.title)}</option>`).join("");
 const classOpts = `<option value="">全部班級</option>` + CLASSES.map((c) => `<option value="${c}">${c} 班</option>`).join("");
 $("stuGame").innerHTML = gameOpts; $("recGame").innerHTML = `<option value="">全部遊戲</option>` + gameOpts;
-$("stuClass").innerHTML = classOpts; $("recClass").innerHTML = classOpts; $("btClass").innerHTML = classOpts;
+$("stuClass").innerHTML = classOpts; $("recClass").innerHTML = classOpts; $("btClass").innerHTML = classOpts; $("pcClass").innerHTML = classOpts;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fmtTime = (ts) => ts?.toDate ? ts.toDate().toLocaleString("zh-TW", { hour12: false }) : "";
@@ -349,6 +371,66 @@ async function stuAction(act, s) {
 }
 
 // =====================================================
+// 遊玩次數：每位學生 × 每個遊戲的正式／練習次數
+// =====================================================
+let pcRows = [];
+$("pcSeason").innerHTML = `<option>${esc(season)}</option><option value="">全部期別</option>`;
+async function loadPlayCount() {
+  $("pcTable").innerHTML = "<tr><td>載入中…</td></tr>";
+  try {
+    const [uSnap, aSnap] = await Promise.all([getDocs(collection(db, "users")), getDocs(collection(db, "attempts"))]);
+    const f = { cls: $("pcClass").value, season: $("pcSeason").value, days: +$("pcRange").value || 0 };
+    const since = f.days ? Date.now() - f.days * 86400000 : 0;
+    const cnt = {};   // cnt[account][gameId] = { ranked, practice }
+    aSnap.forEach((d) => {
+      const x = d.data();
+      if (f.season && x.season !== f.season) return;
+      if (since && !(x.createdAt?.toMillis && x.createdAt.toMillis() >= since)) return;
+      const g = ((cnt[x.account] ||= {})[x.gameId] ||= { ranked: 0, practice: 0 });
+      if (x.mode === "ranked" || x.mode === "practice") g[x.mode]++;
+    });
+    pcRows = [];
+    uSnap.forEach((d) => {
+      const x = d.data();
+      if (x.role !== "student" || x.replacedBy) return;
+      if (f.cls && x.classId !== f.cls) return;
+      const per = games.map((g) => cnt[x.account]?.[g.id] || { ranked: 0, practice: 0 });
+      const total = per.reduce((s, c) => s + c.ranked + c.practice, 0);
+      pcRows.push({ account: x.account, classId: x.classId, seat: x.seat, nickname: x.nickname || "", per, total });
+    });
+    const sort = $("pcSort").value;
+    pcRows.sort((a, b) => sort === "asc" ? a.total - b.total || a.account.localeCompare(b.account)
+      : sort === "desc" ? b.total - a.total || a.account.localeCompare(b.account) : a.account.localeCompare(b.account));
+    renderPlayCount();
+  } catch (e) { $("pcTable").innerHTML = `<tr><td style="color:var(--bad)">載入失敗：${esc(e.code || e.message)}</td></tr>`; }
+}
+function renderPlayCount() {
+  const none = pcRows.filter((r) => r.total === 0).length;
+  $("pcCount").textContent = `共 ${pcRows.length} 位，${none} 位這段期間沒玩`;
+  const n = (v) => `<td class="num ${v ? "" : "zero"}">${v}</td>`;
+  const sum = (k, gi) => pcRows.reduce((s, r) => s + r.per[gi][k], 0);
+  $("pcTable").innerHTML =
+    `<tr><th rowspan="2">班級</th><th rowspan="2">座號</th><th rowspan="2">暱稱</th>${games.map((g) => `<th colspan="2" class="g">${esc(g.title)}${g.open ? "" : '<br><span class="tag2">未開放</span>'}</th>`).join("")}<th rowspan="2" class="num gl">合計</th></tr>
+     <tr>${games.map(() => `<th class="num gl">正式</th><th class="num">練習</th>`).join("")}</tr>`
+    + pcRows.map((r) => `<tr class="${r.total ? "" : "none"}"><td>${esc(r.classId)}</td><td>${r.seat}</td><td>${esc(r.nickname) || '<span class="muted">（未設定）</span>'}</td>
+      ${r.per.map((c) => n(c.ranked).replace('class="num', 'class="num gl') + n(c.practice)).join("")}<td class="num gl"><b>${r.total}</b></td></tr>`).join("")
+    + `<tr><td colspan="3"><b>全部合計</b></td>${games.map((g, gi) => `<td class="num gl"><b>${sum("ranked", gi)}</b></td><td class="num"><b>${sum("practice", gi)}</b></td>`).join("")}<td class="num gl"><b>${pcRows.reduce((s, r) => s + r.total, 0)}</b></td></tr>`;
+}
+$("pcLoad").onclick = loadPlayCount;
+for (const id of ["pcClass", "pcSeason", "pcRange", "pcSort"]) $(id).onchange = loadPlayCount;
+$("pcExport").onclick = () => {
+  if (!pcRows.length) return alert("請先查詢");
+  const head = ["班級", "座號", "帳號", "暱稱", ...games.flatMap((g) => [`${g.title} 正式`, `${g.title} 練習`]), "合計"];
+  const rows = pcRows.map((r) => [r.classId, r.seat, r.account, r.nickname, ...r.per.flatMap((c) => [c.ranked, c.practice]), r.total]);
+  const csv = [head, ...rows].map((row) => row.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\r\n");
+  const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `遊玩次數_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+};
+
+// =====================================================
 // 作答紀錄
 // =====================================================
 let records = [];
@@ -356,6 +438,7 @@ async function loadSeasonsList() {
   const snap = await getDocs(collection(db, "leaderboard"));
   const set = new Set([season]); snap.forEach((d) => set.add(d.data().season));
   $("recSeason").innerHTML = `<option value="">全部期別</option>` + [...set].map((s) => `<option>${esc(s)}</option>`).join("");
+  $("pcSeason").innerHTML = `<option value="">全部期別</option>` + [...set].map((s) => `<option ${s === season ? "selected" : ""}>${esc(s)}</option>`).join("");
 }
 loadSeasonsList();
 

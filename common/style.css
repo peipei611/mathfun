@@ -144,8 +144,12 @@ tr.me td { background: var(--yellow-light); }
 /* 鍵盤 */
 .keypad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .key { font-size: 22px; padding: 10px 0; background: #fff; user-select: none; box-shadow: 0 4px 0 var(--ink); }
-.key-clear, .key-next, .key-none, .key-back, .key-\/, .key-- { font-size: 16px; background: var(--sky-light); }
+.key-clear, .key-next, .key-none, .key-back, .key-\/, .key--, .key-sqrt { font-size: 16px; background: var(--sky-light); }
 .key-none { color: var(--warn); }
+.key-sqrt { font-size: 22px; font-family: "Times New Roman", serif; }
+.sqrt { display: inline-flex; align-items: stretch; white-space: nowrap; }
+.sqrt > .rad { font-family: "Times New Roman", serif; }
+.sqrt > .in { border-top: 1.5px solid currentColor; padding: 0 2px; margin-left: -1px; min-width: .5em; }
 .key-submit { grid-column: 1 / -1; background: var(--yellow); font-size: 20px; }
 
 .avatar { image-rendering: pixelated; display: block; }

@@ -1,6 +1,7 @@
 // 共用：計算機式數字鍵盤（學生不會叫出手機系統鍵盤）
 // 用法：const kp = createKeypad(容器, (key) => {...});  kp.setEnabled("/", false)
-// key 會是 "0"~"9"、"-"、"/"、"back"、"clear"、"none"（不存在）、"next"、"submit"
+// key 會是 "0"~"9"、"-"、"/"、"back"、"clear"、"none"（不存在）、"next"、"submit"、"sqrt"（√）
+// 第三個參數可以換鍵盤排列：createKeypad(容器, onKey, { layout: [[...], ...] })
 
 const LAYOUT = [
   ["7", "8", "9", "back"],
@@ -8,13 +9,13 @@ const LAYOUT = [
   ["1", "2", "3", "/"],
   ["-", "0", "none", "next"],
 ];
-const LABEL = { back: "⌫", clear: "清除", "/": "/", "-": "−", none: "不存在", next: "下一格" };
+const LABEL = { back: "⌫", clear: "清除", "/": "/", "-": "−", none: "不存在", next: "下一格", sqrt: "√" };
 
-export function createKeypad(container, onKey) {
+export function createKeypad(container, onKey, opts = {}) {
   container.classList.add("keypad");
   container.innerHTML = "";
   const buttons = {};
-  for (const row of LAYOUT) {
+  for (const row of opts.layout || LAYOUT) {
     for (const k of row) {
       const b = document.createElement("button");
       b.type = "button";
@@ -40,6 +41,7 @@ export function createKeypad(container, onKey) {
     let k = null;
     if (/^[0-9]$/.test(e.key)) k = e.key;
     else if (e.key === "-" || e.key === "/") k = e.key;
+    else if (e.key === "r" || e.key === "R" || e.key === "√") k = "sqrt";
     else if (e.key === "Backspace") k = "back";
     else if (e.key === "Enter") k = "submit";
     else if (e.key === "Tab") { k = "next"; e.preventDefault(); }
