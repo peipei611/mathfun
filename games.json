@@ -6,6 +6,7 @@
     "description": "斜率、截距、一般式，10 題限時挑戰",
     "folder": "games/line-equation",
     "open": true,
+    "guest": true,
     "battle": "battle.html"
   },
   {
@@ -15,6 +16,17 @@
     "description": "點到直線距離、平行線距離、不等式解區域，10 題限時挑戰",
     "folder": "games/distance-inequality",
     "open": false,
+    "guest": true,
+    "battle": "battle.html"
+  },
+  {
+    "id": "circle-line",
+    "title": "圓與直線大挑戰",
+    "unit": "圓與直線的關係",
+    "description": "圓心與半徑、方程式的圖形、點與圓、直線與圓，10 題限時挑戰",
+    "folder": "games/circle-line",
+    "open": false,
+    "guest": true,
     "battle": "battle.html"
   }
 ]

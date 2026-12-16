@@ -3,7 +3,7 @@
 網站由兩部分組成：**GitHub Pages** 放網頁，**Firebase** 負責登入和存成績。兩個都免費，照下面步驟大約 30 分鐘可以完成。
 
 > 注意：這些檔案要放到 GitHub Pages 上才能開，在電腦上直接點兩下 HTML 檔會是空白的（Chrome 的安全限制）。
-> 上傳到 GitHub 後、還沒設定 Firebase 前，可以先開 `https://你的GitHub帳號.github.io/math-games/games/line-equation/index.html?demo=1` 試玩遊戲畫面（不需要登入、不存成績）。
+> 上傳到 GitHub 後、還沒設定 Firebase 前，可以先開 `https://你的GitHub帳號.github.io/math-games/index.html?guest=1` 用訪客模式試玩（不需要登入、不存成績）。
 
 ---
 
@@ -78,6 +78,7 @@
 | 看雙人對戰紀錄 | 後台 → 對戰紀錄（可依日期、班級、帳號查詢，可匯出 CSV） |
 | 學生的裝扮不恰當 | 後台 → 學生名單 → 重置裝扮（學生下次登入重選動物，已解鎖的配件保留） |
 | 開放 / 關閉某個遊戲 | 在 GitHub 編輯 `games.json`，把該遊戲的 `"open"` 改成 `true` / `false` |
+| 某個遊戲要不要給訪客玩 | 在 GitHub 編輯 `games.json`，把該遊戲的 `"guest"` 改成 `true` / `false` |
 
 ## 更新到新版本（例如這次的像素風改版）
 
@@ -86,6 +87,14 @@
 3. 刪掉 GitHub repository 裡的舊檔案，或刪掉 repository 再用**同一個名稱**重建（記得重新開啟 Pages）
 4. 用 Chrome 把所有檔案和資料夾一次拖進去上傳
 5. 網址、學生帳號、成績、暱稱都不會變；學生下次登入會被要求挑一隻動物
+
+## 訪客模式
+
+- 登入頁按「訪客試玩」，或直接分享網址 `index.html?guest=1`
+- 訪客可以玩正式挑戰和練習區，看得到分數、等級和逐題檢討，但成績不會儲存，也不會讀寫資料庫
+- 訪客看不到排行榜、雙人對戰、換裝
+- 訪客能玩的遊戲：`games.json` 裡 `"open": true`，而且 `"guest"` 不是 `false`
+- 未開放（`"open": false`）的遊戲，只有老師帳號能先試玩
 
 ## 雙人對戰
 
@@ -111,9 +120,10 @@
 1. 在 `games/` 底下新增一個資料夾（可以複製 `line-equation` 改）
 2. 在 `games.json` 加一筆：
    ```json
-   { "id": "新遊戲id", "title": "遊戲名稱", "unit": "單元", "description": "說明", "folder": "games/資料夾名", "open": true }
+   { "id": "新遊戲id", "title": "遊戲名稱", "unit": "單元", "description": "說明", "folder": "games/資料夾名", "open": true, "guest": true }
    ```
 3. 遊戲結束時呼叫 `common/scores.js` 的 `saveResult()`，排行榜、後台紀錄就會自動運作
+   （訪客模式用 `common/guest.js` 的 `isGuest`、`enterAsGuest()`，訪客不要呼叫 `saveResult()`）
 4. 上傳到 GitHub
 
 ## 免費方案的用量
@@ -134,6 +144,7 @@ common/
   battle.js           雙人對戰：房間、積分、每日場數限制
   firebase.js         登入、使用者資料
   scores.js           存成績、排行榜
+  guest.js            訪客模式
   player.js           角色裝扮、累積統計
   avatar.js           像素動物和配件的畫法
   dresser.js          換裝介面

@@ -21,7 +21,7 @@
   <div id="notConfigured" class="card hidden">
     <h2>還沒設定 Firebase</h2>
     <p class="muted">請依照 README 的步驟，把 Firebase 設定貼到 <code>common/firebase-config.js</code>。</p>
-    <a class="btn btn-primary btn-block" href="games/line-equation/index.html?demo=1">試玩直線方程式</a>
+    <a class="btn btn-primary btn-block" href="index.html?guest=1">訪客試玩</a>
   </div>
 
   <!-- 登入 -->
@@ -33,6 +33,10 @@
     <input id="password" type="password" autocomplete="current-password" required>
     <button class="btn-primary btn-block" type="submit">登入</button>
     <div id="loginMsg" class="msg err"></div>
+    <div class="guest-entry">
+      <a class="btn btn-block" href="index.html?guest=1">訪客試玩</a>
+      <p class="muted small">沒有帳號也能玩，成績不會儲存。</p>
+    </div>
   </form>
 
   <!-- 第一次登入：改密碼＋取暱稱＋選動物 -->
@@ -76,6 +80,7 @@
     <div class="topbar"><span class="spacer"></span>
       <a id="adminLink" class="hidden" href="admin.html">老師後台</a>
       <a href="#" id="logoutBtn">登出</a>
+      <a id="guestLogin" class="hidden" href="index.html">登入</a>
     </div>
     <div class="card me-card">
       <div class="avatar-box" id="meAvatar"></div>
@@ -99,6 +104,7 @@ import { createDresser } from "./common/dresser.js";
 import { saveAvatar, loadStats } from "./common/player.js";
 import { myBest } from "./common/scores.js";
 import { levelBadge } from "./common/progress.js";
+import { isGuest, guestAvatar, loadGuestGames } from "./common/guest.js";
 
 const $ = (id) => document.getElementById(id);
 const BOXES = ["loading", "notConfigured", "loginBox", "setupBox", "pickBox", "dressBox", "menuBox"];
@@ -115,6 +121,7 @@ const errText = (e) => AUTH_ERR[e.code] || ("發生錯誤：" + (e.code || e.mes
 let profile = null, stats = null, dresser = null;
 
 async function route() {
+  if (isGuest) return renderGuestMenu();
   if (!isConfigured) return show("notConfigured");
   const user = await waitForUser();
   if (!user) return show("loginBox");
@@ -217,6 +224,31 @@ async function renderMenu() {
         : `<span class="muted">本期還沒挑戰，玩一次就有等級！</span>`;
     }).catch(() => {});
   }
+}
+
+// 訪客選單：只列開放給訪客的遊戲，沒有對戰、排行榜、換裝，也不讀資料庫
+async function renderGuestMenu() {
+  $("meAvatar").innerHTML = renderAvatar(guestAvatar(), "happy", 96);
+  $("meName").textContent = "訪客";
+  $("meClass").textContent = "訪客模式，成績不會儲存";
+  $("dressBtn").classList.add("hidden");
+  $("logoutBtn").classList.add("hidden");
+  $("guestLogin").classList.remove("hidden");
+  show("menuBox");
+  let games;
+  try { games = await loadGuestGames(); }
+  catch (e) { $("gameList").innerHTML = '<div class="card">遊戲清單載入失敗，請重新整理</div>'; return; }
+  $("gameList").innerHTML = games.length === 0 ? '<div class="card">目前沒有開放給訪客的遊戲</div>' : games.map((g) => {
+    const url = `${g.folder}/index.html?guest=1`;
+    return `<div class="card game-card">
+      <div class="row"><h3>${esc(g.title)}</h3><span class="tag">${esc(g.unit)}</span></div>
+      <div class="muted">${esc(g.description || "")}</div>
+      <div class="actions four">
+        <a class="btn btn-primary" href="${url}">正式挑戰</a>
+        <a class="btn" href="${url}&mode=practice">練習區</a>
+      </div>
+    </div>`;
+  }).join("");
 }
 
 route();

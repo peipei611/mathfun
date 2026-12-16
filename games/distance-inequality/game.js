@@ -4,14 +4,14 @@ import {
 } from "./logic.js";
 import { planeSVG, toMath, setLineStyle, answerStyles, LINE_COLORS } from "./plane.js";
 import { createKeypad } from "../../common/keypad.js";
-import { renderAvatar, ACCESSORIES, ANIMAL_IDS } from "../../common/avatar.js";
+import { renderAvatar, ACCESSORIES } from "../../common/avatar.js";
 import { levelFor, levelBadge } from "../../common/progress.js";
+import { isGuest, enterAsGuest } from "../../common/guest.js";
 
 const GAME_ID = "distance-inequality";
 const GAME_TITLE = "距離與不等式大挑戰";
 const params = new URLSearchParams(location.search);
 const MODE = params.get("mode") === "practice" ? "practice" : "ranked";
-const DEMO = params.get("demo") === "1";
 const FEEDBACK_MS = 2000; // 正式挑戰：送出後顯示答案的時間（不計時）
 
 const $ = (id) => document.getElementById(id);
@@ -21,7 +21,7 @@ const show = (id) => {
   window.scrollTo(0, 0);
 };
 
-let fb = null, sc = null, pl = null;   // firebase、成績、角色模組（試玩模式不載入）
+let fb = null, sc = null, pl = null;   // firebase、成績、角色模組（訪客模式不載入）
 let profile = null, avatar = null;
 let questions = [], idx = 0, results = [], streak = 0;
 let input = "";                         // 鍵盤題的輸入
@@ -34,10 +34,10 @@ const keypad = createKeypad($("keypad"), onKey, {
 
 // ---------- 初始化 ----------
 async function init() {
-  if (DEMO) {
-    profile = { nickname: "試玩", classId: "-", seat: 0, role: "demo" };
-    avatar = { animal: ANIMAL_IDS[Math.floor(Math.random() * ANIMAL_IDS.length)] };
-    $("who").textContent = "試玩模式（不存成績）";
+  if (isGuest) {
+    const guest = await enterAsGuest(GAME_ID);
+    if (!guest) return;                  // 這個遊戲沒有開放給訪客
+    ({ profile, avatar } = guest);
   } else {
     fb = await import("../../common/firebase.js");
     sc = await import("../../common/scores.js");
@@ -70,8 +70,8 @@ async function renderStart() {
   $("startTitle").textContent = ranked ? GAME_TITLE : "距離與不等式・練習區";
   $("startRules").innerHTML = ranked
     ? `<ul>${rows}</ul>${howto}
-       <p class="muted">每題全對才得分：100 分＋速度加分（越快越多，最多 100 分）。時間到自動跳下一題、該題 0 分。滿分 2000 分，排行榜只留你的最高分。中途離開這回合不記分。</p>`
-    : `<ul>${rows}</ul>${howto}<p class="muted">練習區不計時、不上排行榜。答錯時會顯示正確答案，看懂再按下一題。</p>`;
+       <p class="muted">每題全對才得分：100 分＋速度加分（越快越多，最多 100 分）。時間到自動跳下一題、該題 0 分。滿分 2000 分${isGuest ? "" : "，排行榜只留你的最高分"}。中途離開這回合不記分。</p>`
+    : `<ul>${rows}</ul>${howto}<p class="muted">練習區不計時${isGuest ? "" : "、不上排行榜"}。答錯時會顯示正確答案，看懂再按下一題。</p>`;
   $("startLevel").innerHTML = "";
   show("startBox");
   if (ranked && sc && profile.role !== "admin") {
@@ -335,9 +335,9 @@ async function endRound() {
   $("resultLevel").innerHTML = ""; $("resultUnlock").innerHTML = "";
   renderReview();
 
-  if (DEMO) {
+  if (isGuest) {
     $("resultLevel").innerHTML = MODE === "ranked" ? `這回合等級：${levelBadge(score)}` : "";
-    $("resultRank").textContent = "試玩模式不存成績";
+    $("resultRank").textContent = "訪客模式不會儲存成績";
     return;
   }
   $("resultRank").textContent = "儲存成績中…";

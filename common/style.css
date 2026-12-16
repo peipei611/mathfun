@@ -93,6 +93,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .tag { font-size: 12px; background: var(--sky-light); color: var(--ink); padding: 1px 8px; border: 2px solid var(--ink); }
 
 /* 首頁 */
+.guest-entry { margin-top: 18px; padding-top: 4px; border-top: 2px dashed var(--line); text-align: center; }
+.guest-entry p { margin: 10px 0 0; }
 .me-card { display: flex; gap: 14px; align-items: center; }
 .me-card .avatar-box { background: var(--sky-light); border: 3px solid var(--ink); padding: 6px; flex: none; }
 .me-card .name { font-family: var(--px); font-size: 20px; }
