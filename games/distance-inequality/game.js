@@ -1,6 +1,6 @@
 import {
   generateRound, checkAnswer, checkRegion, scoreFor, radicalHTML, radicalText, inputHTML,
-  regionIndexAt, regionText, stylesText, TYPES,
+  regionIndexAt, regionText, stylesText, TYPES, choiceLabel, checkChoice,
 } from "./logic.js";
 import { planeSVG, toMath, setLineStyle, answerStyles, LINE_COLORS } from "./plane.js";
 import { createKeypad } from "../../common/keypad.js";
@@ -26,6 +26,7 @@ let profile = null, avatar = null;
 let questions = [], idx = 0, results = [], streak = 0;
 let input = "";                         // 鍵盤題的輸入
 let chosen = -1, picks = [];            // 點圖題：選的區域、每條線選的實線／虛線
+let choice = null;                      // 選擇題（題型 5）選的答案
 let qStart = 0, timerId = null, locked = false, expr = "normal";
 
 const keypad = createKeypad($("keypad"), onKey, {
@@ -65,7 +66,7 @@ async function renderStart() {
     return `<li>題型 ${t}：${T.name}（${T.count} 題${time}）</li>`;
   }).join("");
   const howto = `<p class="muted">距離題用鍵盤作答，可以輸入根號 √ 和分數，答案要化到最簡（分母不能有根號）。<br>
-    點圖題：<b>點一下選取區域，同一塊再點一下送出</b>；要選邊界的題目，先選好實線／虛線再送出。</p>`;
+    點圖題：<b>點一下選取區域，同一塊再點一下送出</b>；要選邊界的題目，先選好實線／虛線再送出。<br>同側異側題：點「同側」或「異側」，點了就送出。</p>`;
   $("startAvatar").innerHTML = renderAvatar(avatar, "happy", 80);
   $("startTitle").textContent = ranked ? GAME_TITLE : "距離與不等式・練習區";
   $("startRules").innerHTML = ranked
@@ -140,7 +141,9 @@ function showQuestion() {
   const isKeypad = q.input === "keypad";
   $("keypadArea").classList.toggle("hidden", !isKeypad);
   $("keypad").classList.toggle("hidden", !isKeypad);
-  $("planeArea").classList.toggle("hidden", isKeypad);
+  $("planeArea").classList.toggle("hidden", q.input !== "region");
+  $("choiceArea").classList.toggle("hidden", q.input !== "choice");
+  choice = null; chosen = -1; picks = [];
 
   if (q.systemHTML) {
     $("qSystem").innerHTML = `<span class="brace">{</span><span class="eqs">${q.systemHTML.map((h, i) =>
@@ -153,6 +156,8 @@ function showQuestion() {
     $("blanks").innerHTML = `<div class="blank active"><span class="lbl">距離</span><span class="val"></span></div>`;
     keypad.setAllEnabled(true);
     renderInput();
+  } else if (q.input === "choice") {
+    showChoices(q);
   } else {
     showPlane(q);
   }
@@ -195,6 +200,17 @@ function submitKeypad() {
   const res = checkAnswer(questions[idx], input);
   if (res.status === "hint") { $("hint").textContent = res.message; shake("blanks"); return; }
   finishQuestion(res);
+}
+
+// ---------- 選擇題（題型 5）：點一下就送出 ----------
+function showChoices(q) {
+  $("choiceArea").innerHTML = q.choices.map(([v, label]) => `<button type="button" data-v="${v}">${label}</button>`).join("");
+  $("choiceArea").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    if (locked) return;
+    choice = b.dataset.v;
+    b.classList.add("sel");
+    finishQuestion(checkChoice(q, choice));
+  }));
 }
 
 // ---------- 點圖題 ----------
@@ -263,7 +279,7 @@ function finishQuestion(res) {
   const used = res.timeout ? q.time : Math.min(elapsed(), q.time);
   const correct = !res.timeout && !!res.correct;
   const score = MODE === "ranked" ? scoreFor(correct, used, q.time) : 0;
-  results.push({ q, input, chosen, picks: picks.slice(), correct, timeout: !!res.timeout, used, score });
+  results.push({ q, input, chosen, picks: picks.slice(), choice, correct, timeout: !!res.timeout, used, score });
   keypad.setAllEnabled(false);
   streak = correct ? streak + 1 : 0;
   showCombo();
@@ -275,6 +291,13 @@ function finishQuestion(res) {
     b.classList.remove("active"); b.classList.add(correct ? "right" : "wrong");
     if (!correct) shake("blanks");
     answerLine = `正確答案：<span class="math">${radicalHTML(q.answer)}</span>`;
+  } else if (q.input === "choice") {
+    $("choiceArea").querySelectorAll("button").forEach((b) => {
+      b.disabled = true;
+      if (b.dataset.v === q.answer) b.classList.add("right");
+      else if (b.dataset.v === choice) b.classList.add("wrong");
+    });
+    answerLine = `正確答案：${choiceLabel(q, q.answer)}`;
   } else {
     const ans = answerStyles(q);
     $("planeBox").innerHTML = planeSVG(q, ans, { right: q.answer, wrong: chosen !== q.answer && chosen >= 0 ? chosen : undefined });
@@ -316,6 +339,7 @@ const totalScore = () => results.reduce((s, r) => s + r.score, 0);
 function detailOf(r) {
   const q = r.q;
   if (q.input === "keypad") return { a: [r.input], ans: [radicalText(q.answer)] };
+  if (q.input === "choice") return { a: [r.choice ? choiceLabel(q, r.choice) : ""], ans: [choiceLabel(q, q.answer)] };
   const a = [regionText(q, r.chosen)], ans = [regionText(q, q.answer)];
   if (q.withStyle) { a.push(stylesText(q, r.picks)); ans.push(stylesText(q, answerStyles(q))); }
   return { a, ans };
@@ -377,6 +401,9 @@ function renderReview() {
       const yours = r.input ? `<span class="math">${inputHTML(r.input)}</span>` : "（未作答）";
       body = `<div class="line">你的答案：${yours}${r.timeout ? "（時間到）" : ""}</div>
         ${r.correct ? "" : `<div class="line">正確答案：<span class="math">${radicalHTML(q.answer)}</span></div>`}`;
+    } else if (q.input === "choice") {
+      body = `<div class="line">你的答案：${r.choice ? choiceLabel(q, r.choice) : "（未作答）"}${r.timeout ? "（時間到）" : ""}</div>
+        ${r.correct ? "" : `<div class="line">正確答案：${choiceLabel(q, q.answer)}</div>`}`;
     } else {
       const sys = q.systemHTML ? `<div class="line">${q.systemHTML.join("，")}</div>` : "";
       const yourStyles = q.withStyle ? `<div class="line">你的邊界：${stylesText(q, r.picks)}${r.correct ? "" : `；正確：${stylesText(q, answerStyles(q))}`}</div>` : "";

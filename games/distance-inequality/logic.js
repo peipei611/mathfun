@@ -4,6 +4,7 @@
 // 題型 2：兩平行線的距離（數字鍵盤）
 // 題型 3：一個不等式 → 點選解所在的半平面＋選邊界實線／虛線
 // 題型 4：聯立不等式 → 點選四個區域之一（有時還要選兩條邊界的實線／虛線）
+// 題型 5：兩點在直線的同側或異側（兩個按鈕選一個）
 
 // ---------- 小工具 ----------
 export const rand = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
@@ -78,9 +79,10 @@ export function exprHTML(a, b, c, tail = "", plain = false) {
 // time 是正式挑戰的限時；題型 4 有兩種：只點區域 30 秒、區域＋邊界 40 秒
 export const TYPES = {
   1: { name: "點到直線的距離", time: 40, count: 2 },
-  2: { name: "兩平行線的距離", time: 40, count: 2 },
+  2: { name: "兩平行線的距離", time: 40, count: 1 },
   3: { name: "不等式的解區域（半平面）", time: 15, count: 2 },
-  4: { name: "聯立不等式的解區域", time: 30, timeBoth: 40, count: 4 },
+  4: { name: "聯立不等式的解區域", time: 30, timeBoth: 40, count: 3 },
+  5: { name: "兩點在直線的同側或異側", time: 15, count: 2 },
 };
 
 // 每題的結構：
@@ -243,20 +245,85 @@ function genType4(withStyle) {
   }
 }
 
+// ---------- 題型 5：兩點在直線的同側或異側 ----------
+// 直線寫法隨機：一般式 ax+by+c=0、常數移到右邊 ax+by=k、移項 ax=by+k、斜截式 y=mx+k
+// 陷阱：常數在等號右邊的題目，大多出成「忘了移常數就會判斷錯」
+const sideTerm = (terms) => {           // [[coef, "x"|"y"|""], ...] → 字串（係數 0 的略過）
+  const parts = [];
+  for (const [k, v] of terms) {
+    if (k === 0) continue;
+    const abs = Math.abs(k);
+    const body = v ? (abs === 1 ? `<i>${v}</i>` : abs + `<i>${v}</i>`) : String(abs);
+    parts.push(parts.length === 0 ? (k < 0 ? MINUS : "") + body : (k < 0 ? ` ${MINUS} ` : " + ") + body);
+  }
+  return parts.length ? parts.join("") : "0";
+};
+function genType5() {
+  for (;;) {
+    const form = pick(["std", "std", "rhs", "move", "slope", "slope"]);
+    let a, b, c, text;                    // 直線：ax + by + c = 0
+    if (form === "slope") {
+      const m = randNZ(-4, 4), k = randNZ(-5, 5);
+      a = m; b = -1; c = k;
+      text = `<i>y</i> = ${sideTerm([[m, "x"], [k, ""]])}`;
+    } else {
+      a = rand(-5, 5); b = rand(-5, 5); c = rand(-6, 6);
+      if (a === 0 && b === 0) continue;
+      if (gcd(gcd(a, b), c) !== 1) continue;
+      if (a < 0 || (a === 0 && b < 0)) { a = -a; b = -b; c = -c; }   // 首項係數為正，比較自然
+      const useY = Math.random() < 0.5;
+      if (form === "move" && useY && b < 0) { a = -a; b = -b; c = -c; }
+      if (form === "std") text = `${sideTerm([[a, "x"], [b, "y"], [c, ""]])} = 0`;
+      else if (form === "rhs") { if (c === 0) continue; text = `${sideTerm([[a, "x"], [b, "y"]])} = ${numStr(-c)}`; }
+      else { // move：ax = −by − c（或 by = −ax − c）
+        if (c === 0 || a === 0 || b === 0) continue;
+        text = !useY ? `${sideTerm([[a, "x"]])} = ${sideTerm([[-b, "y"], [-c, ""]])}` : `${sideTerm([[b, "y"]])} = ${sideTerm([[-a, "x"], [-c, ""]])}`;
+      }
+    }
+    const want = Math.random() < 0.5 ? "same" : "opposite";
+    let A, B, ok = false;
+    for (let t = 0; t < 200 && !ok; t++) {
+      A = [rand(-5, 5), rand(-5, 5)]; B = [rand(-5, 5), rand(-5, 5)];
+      if (A[0] === B[0] && A[1] === B[1]) continue;
+      const vA = a * A[0] + b * A[1] + c, vB = a * B[0] + b * B[1] + c;
+      if (vA === 0 || vB === 0) continue;                         // 避開點在直線上
+      if ((vA * vB > 0 ? "same" : "opposite") !== want) continue;
+      // 常數不在左邊的寫法：盡量出成「忽略常數就會判斷錯」的陷阱
+      if (form !== "std" && c !== 0 && Math.random() < 0.7) {
+        const nA = a * A[0] + b * A[1], nB = a * B[0] + b * B[1];
+        const naive = nA * nB > 0 ? "same" : nA * nB < 0 ? "opposite" : null;
+        if (naive === want) continue;
+      }
+      ok = true;
+    }
+    if (!ok) continue;
+    return {
+      type: 5, input: "choice", key: `5:${a},${b},${c},${A},${B}`,
+      choices: [["same", "同側"], ["opposite", "異側"]],
+      promptHTML: `<span class="math">A${pointHTML(...A)}</span>、<span class="math">B${pointHTML(...B)}</span> 在直線 <span class="math">L：${text}</span> 的同側還是異側？`,
+      promptText: `A(${A}), B(${B}) 對 L：${text.replace(/<\/?i>/g, "")}`,
+      answer: want,
+      line: { a, b, c },
+    };
+  }
+}
+
 // ---------- 一回合 10 題，依題型順序 ----------
-// 題型 1、2、3 各 2 題；題型 4 共 4 題（2 題只點區域、2 題區域＋邊界，順序隨機）
+// 題型 1 兩題、題型 2 一題（隨機係數相同或乘倍）、題型 3 兩題、
+// 題型 4 三題（1 題只點區域、2 題區域＋邊界，順序隨機）、題型 5 兩題
 export function generateRound() {
   const plan = [
     [1, null], [1, null],
-    ...shuffle([[2, "same"], [2, "scaled"]]),
+    [2, pick(["same", "scaled"])],
     [3, null], [3, null],
-    ...shuffle([[4, false], [4, false], [4, true], [4, true]]),
+    ...shuffle([[4, false], [4, true], [4, true]]),
+    [5, null], [5, null],
   ];
   const seen = new Set(), out = [];
   for (const [t, kind] of plan) {
     let q;
     do {
-      q = t === 1 ? genType1() : t === 2 ? genType2(kind) : t === 3 ? genType3() : genType4(kind);
+      q = t === 1 ? genType1() : t === 2 ? genType2(kind) : t === 3 ? genType3() : t === 4 ? genType4(kind) : genType5();
     } while (seen.has(q.key));
     seen.add(q.key);
     q.time = t === 4 && q.withStyle ? TYPES[4].timeBoth : TYPES[t].time;
@@ -305,6 +372,10 @@ export function checkRegion(q, chosen, styles) {
   return { correct: regionOk && styleOk, regionOk, styleOk };
 }
 
+// 選擇題（題型 5）
+export const choiceLabel = (q, v) => q.choices.find((c) => c[0] === v)?.[1] ?? "（未作答）";
+export const checkChoice = (q, v) => ({ correct: v === q.answer });
+
 // 計分：全對才得分；100 + 100 × 剩餘時間 ÷ 時限
 export function scoreFor(correct, usedSec, limitSec) {
   if (!correct) return 0;
@@ -313,16 +384,16 @@ export function scoreFor(correct, usedSec, limitSec) {
 }
 
 // ---------- 雙人對戰：一場 5 題 ----------
-// 題型 1、2、3、4 各一題，再隨機多抽一題；依題型順序。
+// 題型 1～5 各一題，依題型順序。
 // 題型 2 隨機「係數相同」或「乘倍」；題型 4 隨機「只點區域」或「區域＋邊界」。
 export const BATTLE_COUNT = 5;
 export function generateBattleRound() {
-  const types = [1, 2, 3, 4, rand(1, 4)].sort((a, b) => a - b);
+  const types = [1, 2, 3, 4, 5];
   const seen = new Set(), out = [];
   for (const t of types) {
     let q;
     do {
-      q = t === 1 ? genType1() : t === 2 ? genType2(pick(["same", "scaled"])) : t === 3 ? genType3() : genType4(Math.random() < 0.5);
+      q = t === 1 ? genType1() : t === 2 ? genType2(pick(["same", "scaled"])) : t === 3 ? genType3() : t === 4 ? genType4(Math.random() < 0.5) : genType5();
     } while (seen.has(q.key));
     seen.add(q.key);
     q.time = t === 4 && q.withStyle ? TYPES[4].timeBoth : TYPES[t].time;

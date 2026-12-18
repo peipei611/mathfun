@@ -1,6 +1,7 @@
 // 距離與不等式・雙人對戰（同步作答：兩人都送出或時間到才一起跳下一題）
 import {
   generateBattleRound, checkAnswer, checkRegion, radicalHTML, inputHTML, regionIndexAt, stylesText, TYPES, battleOutcome,
+  choiceLabel, checkChoice,
 } from "./logic.js";
 import { planeSVG, toMath, setLineStyle, answerStyles, LINE_COLORS } from "./plane.js";
 import { createKeypad } from "../../common/keypad.js";
@@ -23,7 +24,7 @@ const show = (id) => { for (const x of BOXES) $(x).classList.add("hidden"); $(id
 let profile, myBest = null;
 let code = null, role = null, room = null, unsub = null;
 let questions = [], idx = -1, phase = "idle";   // phase: answer / waitOpp / reveal / done
-let input = "", chosen = -1, picks = [], qStart = 0, timerId = null, locked = true;
+let input = "", chosen = -1, picks = [], choice = null, qStart = 0, timerId = null, locked = true;
 let beatN = 0, beatTimer = null, oppBeat = -1, oppBeatAt = 0, waitTimer = null;
 let ended = false;
 
@@ -195,18 +196,20 @@ function showQuestion(i) {
   const isKeypad = q.input === "keypad";
   $("keypadArea").classList.toggle("hidden", !isKeypad);
   $("keypad").classList.toggle("hidden", !isKeypad);
-  $("planeArea").classList.toggle("hidden", isKeypad);
+  $("planeArea").classList.toggle("hidden", q.input !== "region");
+  $("choiceArea").classList.toggle("hidden", q.input !== "choice");
   if (q.systemHTML) {
     $("qSystem").innerHTML = `<span class="brace">{</span><span class="eqs">${q.systemHTML.map((h, k) =>
       `<span class="eq"><span class="ltag" style="background:${LINE_COLORS[k]}">L${k ? "₂" : "₁"}</span>${h}</span>`).join("")}</span>`;
     $("qSystem").classList.remove("hidden");
   } else $("qSystem").classList.add("hidden");
-  input = ""; chosen = -1; picks = [];
+  input = ""; chosen = -1; picks = []; choice = null;
   if (isKeypad) {
     $("blanks").innerHTML = `<div class="blank active"><span class="lbl">距離</span><span class="val"></span></div>`;
     keypad.setAllEnabled(true);
     renderInput();
-  } else showPlane(q);
+  } else if (q.input === "choice") showChoices(q);
+  else showPlane(q);
   renderSides();
   qStart = performance.now();
   clearInterval(timerId); tick(); timerId = setInterval(tick, 100);
@@ -296,9 +299,29 @@ function pickStyle(k, v) {
   if (chosen >= 0 && stylesReady()) setTapHint("再點一次選取的區域就送出", "go");
 }
 
+// ---------- 選擇題（題型 5）：點一下就送出 ----------
+function showChoices(q) {
+  $("choiceArea").innerHTML = q.choices.map(([v, label]) => `<button type="button" data-v="${v}">${label}</button>`).join("");
+  $("choiceArea").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    if (locked) return;
+    choice = b.dataset.v;
+    b.classList.add("sel");
+    $("choiceArea").querySelectorAll("button").forEach((x) => (x.disabled = true));
+    myResult(checkChoice(q, choice));
+  }));
+}
+
 // 揭曉時把正確答案畫出來
 function showAnswer(q) {
   if (q.input === "keypad") return `正確答案：<span class="math">${radicalHTML(q.answer)}</span>`;
+  if (q.input === "choice") {
+    $("choiceArea").querySelectorAll("button").forEach((b) => {
+      b.disabled = true;
+      if (b.dataset.v === q.answer) b.classList.add("right");
+      else if (b.dataset.v === choice) b.classList.add("wrong");
+    });
+    return `正確答案：${choiceLabel(q, q.answer)}`;
+  }
   const ans = answerStyles(q);
   $("planeBox").innerHTML = planeSVG(q, ans, { right: q.answer, wrong: chosen >= 0 && chosen !== q.answer ? chosen : undefined });
   if (q.withStyle) {
@@ -319,12 +342,13 @@ async function myResult(res) {
   const q = questions[idx];
   const sec = res.timeout ? q.time : Math.round(Math.min(elapsed(), q.time) * 10) / 10;
   const r = { ok: !res.timeout && !!res.correct, sec, to: !!res.timeout,
-    a: q.input === "keypad" ? input : JSON.stringify({ region: chosen, styles: picks }) };
+    a: q.input === "keypad" ? input : q.input === "choice" ? (choice || "") : JSON.stringify({ region: chosen, styles: picks }) };
   keypad.setAllEnabled(false);
   if (q.input === "keypad") {
     const b = $("blanks").querySelector(".blank");
     b.classList.remove("active"); b.classList.add(r.ok ? "right" : "wrong");
-  } else setTapHint(r.to ? "" : "已送出", "go");
+  } else if (q.input === "choice") $("choiceArea").querySelectorAll("button").forEach((x) => (x.disabled = true));
+  else setTapHint(r.to ? "" : "已送出", "go");
   phase = "waitOpp";
   $("timerText").textContent = "";
   renderSides();
@@ -420,6 +444,7 @@ function renderReview() {
   $("review").innerHTML = questions.map((q, i) => {
     const me = resOf(role, i) || {}, op = resOf(opp(), i) || {};
     const ans = q.input === "keypad" ? `<span class="math">${radicalHTML(q.answer)}</span>`
+      : q.input === "choice" ? choiceLabel(q, q.answer)
       : q.withStyle ? `邊界 ${stylesText(q, answerStyles(q))}` : "";
     const pic = q.input === "region" ? `<div class="rv-planes">${planeSVG(q, answerStyles(q), { right: q.answer }, true)}</div>` : "";
     const sys = q.systemHTML ? `<div class="line">${q.systemHTML.join("，")}</div>` : "";

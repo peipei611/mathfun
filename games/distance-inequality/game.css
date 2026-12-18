@@ -106,3 +106,12 @@ svg.plane.small { width: 150px; cursor: default; border: 2px solid var(--ink); m
 .style-pick.shake { animation: shake .4s steps(6); }
 /* 鍵盤最後一排：0 和分數線各佔兩格 */
 #keypad > .key:nth-child(13), #keypad > .key:nth-child(14) { grid-column: span 2; }
+
+/* 題型 5：同側／異側 兩個大按鈕 */
+.choices2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.choices2 button { font-size: 22px; padding: 22px 4px; }
+.choices2 button:disabled { opacity: .55; }
+.choices2 button.sel, .choices2 button.right, .choices2 button.wrong { opacity: 1; }
+.choices2 button.sel { background: var(--yellow); }
+.choices2 button.right { background: #b2f2bb; }
+.choices2 button.wrong { background: #ffc9c9; }
